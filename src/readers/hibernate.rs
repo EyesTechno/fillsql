@@ -46,6 +46,7 @@ struct Binding {
 const LOGGERS: &[&str] = &["org.hibernate.SQL", "o.h.SQL", "o.hibernate.SQL", "org.hib.SQL"];
 const CONSOLE: &str = "Hibernate:";
 const BINDING: &str = "binding parameter ";
+const TIME_UNITS: &[&str] = &["ns", "us", "µs", "ms", "s"];
 const NUMBER_TYPES: &[&str] =
     &["BIGINT", "INTEGER", "SMALLINT", "TINYINT", "NUMERIC", "DECIMAL", "DOUBLE", "FLOAT", "REAL"];
 const BINARY_TYPES: &[&str] = &["VARBINARY", "BINARY", "LONGVARBINARY", "BLOB"];
@@ -71,7 +72,9 @@ impl Reader for Hibernate {
             return Vec::new();
         }
         let is_first_line = self.open.last().is_some_and(|open| open.sql.is_empty());
-        if (continues_sql(&line.text) || is_first_line) && !line.starts_entry() {
+        // The driver of SQLite prints each statement again, with its time.
+        let is_copy = has_time_taken(&line.text) && looks_like_sql(&line.text);
+        if (continues_sql(&line.text) || is_first_line) && !line.starts_entry() && !is_copy {
             self.go_on(&line.text);
             return Vec::new();
         }
@@ -129,7 +132,8 @@ impl Hibernate {
         if !std::mem::take(&mut self.is_in_statement) {
             return None;
         }
-        let newest = self.open.pop()?;
+        let mut newest = self.open.pop()?;
+        newest.sql.truncate(without_time_taken(&newest.sql).len());
         let text = normal_text(&newest.sql);
         let copied = self.last_text.take().filter(|(last, source)| *last == text && *source != newest.source);
         if copied.is_none() {
@@ -210,6 +214,20 @@ fn start_of_statement(line: &Line) -> Option<(String, Source, &str)> {
     }
     let (_, sql) = line.text.split_once(CONSOLE)?;
     Some((String::new(), Source::Console, sql))
+}
+
+fn has_time_taken(text: &str) -> bool {
+    without_time_taken(text).len() < text.trim_end().len()
+}
+
+/// `select 1 (52000 ns)` is `select 1`.
+fn without_time_taken(text: &str) -> &str {
+    let split = || text.trim_end().strip_suffix(')')?.rsplit_once(" (");
+    let is_time = |time: &str| {
+        let number = TIME_UNITS.iter().find_map(|unit| time.strip_suffix(unit));
+        number.is_some_and(|number| is_number(number.trim_end()))
+    };
+    split().filter(|(_, time)| is_time(time)).map_or(text, |(sql, _)| sql.trim_end())
 }
 
 fn normal_text(sql: &str) -> String {
