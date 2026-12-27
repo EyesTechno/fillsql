@@ -43,11 +43,15 @@ You do not have to say which one it is, and one log can have several.
 | SQLAlchemy | `sqlalchemy.engine.Engine ...` and `[generated in 0.0001s] (42, 'Ann')`, and the `[SQL: ...]` of its errors |
 | Rails | `User Load (0.3ms)  SELECT ... $1  [["id", 42]]` |
 | TypeORM | `query: SELECT ... $1 -- PARAMETERS: [42]` |
+| Sequelize | `Executing (default): SELECT ... $1; 42, "Ann"` |
+| Knex | the `sql` and `bindings` of its `query` event, printed as an object, and `knex:query` with `knex:bindings` |
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
 | Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
 | Laravel | `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener |
+| pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |
+| sqlx (Rust) | `sqlx::query ... db.statement="SELECT ..."`, which has no values |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
 | GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
 | jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
@@ -61,6 +65,8 @@ Some of them do not write the values until you ask:
 - **Hibernate:** `logging.level.org.hibernate.SQL=debug` and, for version 6, `logging.level.org.hibernate.orm.jdbc.bind=trace`. For version 5, `logging.level.org.hibernate.type.descriptor.sql=trace`.
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
 - **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
+- **Sequelize:** `logQueryParameters: true`.
+- **Knex:** `debug: true`, or `DEBUG=knex:query,knex:bindings`.
 - **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
 - **Laravel:** `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
 - **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
@@ -140,6 +146,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - PostgreSQL statements that syslog cuts in lines with their own header.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
+- The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
 - The formats that you can write for P6Spy, other than its own ones.
 - The bytes that GORM writes as `<binary>` are a place with a comment.
 
