@@ -291,6 +291,25 @@ fn a_text_without_its_end_does_not_hide_the_rest_of_the_log() {
     check(&format!("\"query\" => \"select 1\n{other}\"query\" => \"select 2\"\n\"bindings\" => []\n"), "select 2;\n");
 }
 
+#[test]
+fn a_listener_that_writes_the_time_too() {
+    check(
+        r#"[2024-01-27 09:12:50] local.DEBUG: select * from `users` where `id` = ? {"bindings":["1"],"time":2.84}
+[2024-01-27 09:12:50] local.INFO: select * from "pools" where "id" = ? [["a b"],2.93]
+[2024-01-27 09:12:50] local.INFO: select * from "pools" where "id" = ? and "size" > ? [["a b",5],0.4]
+[2024-01-27 09:12:50] local.DEBUG: Query {"time_ms":0.81,"sql":"select * from assets where path = ?","bindings":["x"]}
+[2024-01-27 09:12:50] local.DEBUG: SQL {"time":"4.95 ms","sql":"select * from `users` where `id` = 416 limit 1"} []
+"#,
+        "\
+select * from `users` where `id` = '1';
+select * from \"pools\" where \"id\" = 'a b';
+select * from \"pools\" where \"id\" = 'a b' and \"size\" > 5;
+select * from assets where path = 'x';
+select * from `users` where `id` = 416 limit 1;
+",
+    );
+}
+
 const UNQUOTED: &str =
     "-- fillsql: are its texts right? The log has them without quotes, so it does not say where each one ends\n";
 const COMMENT: &str = "-- fillsql: it changes data, so it is a comment until you have checked it\n";

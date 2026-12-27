@@ -64,7 +64,7 @@ You do not have to say which one it is, and one log can have several.
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
 | Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
-| Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener, and the errors, `(Connection: mysql, SQL: select ...)` |
+| Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener, also with names (`{"bindings":[42],"time":2.8}` or `{"sql":...,"bindings":...}`), and the errors, `(Connection: mysql, SQL: select ...)` |
 | pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |
 | sqlx (Rust) | `sqlx::query ... db.statement="SELECT ..."`, which has no values |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
