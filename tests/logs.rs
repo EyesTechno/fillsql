@@ -961,6 +961,43 @@ fn heroku_and_docker_compose_write_a_name_first() {
 }
 
 #[test]
+fn a_line_of_docker_compose_that_the_terminal_has_cut() {
+    check(
+        "\
+web-1  | [12:45:08 INF] Executed DbCommand (3ms) [Parameters=[@key_0='055a' (Size = 36)], CommandType='Text']
+web-1  | SELECT \"a\".\"Id\", \"a\".\"UpdatedOn
+\", \"a\".\"Version\"
+web-1  | FROM \"Archive\" AS \"a\"
+web-1  | WHERE \"a\".\"Key\" = @key_0
+web-1  | [12:45:08 ERR] An unknown error occurred
+",
+        "\
+SELECT \"a\".\"Id\", \"a\".\"UpdatedOn
+\", \"a\".\"Version\"
+FROM \"Archive\" AS \"a\"
+WHERE \"a\".\"Key\" = '055a';
+",
+    );
+}
+
+#[test]
+fn drizzle_error_after_a_time_and_a_level_in_brackets() {
+    check(
+        "\
+2025-08-25T08:10:09.594Z [error]: Failed to clean up Failed query: delete from \"c\" where \"c\".\"at\" < $1
+params: 1756109285329
+Stack: Error: Failed query: delete from \"c\" where \"c\".\"at\" < $1
+params: 1756109285329
+    at NodePgPreparedQuery.queryWithCache (file:///app/session.js:42:15)
+",
+        "\
+delete from \"c\" where \"c\".\"at\" < 1756109285329;
+delete from \"c\" where \"c\".\"at\" < 1756109285329;
+",
+    );
+}
+
+#[test]
 fn postgresql_value_with_a_line_break() {
     check(
         "\

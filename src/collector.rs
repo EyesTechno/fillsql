@@ -16,6 +16,9 @@ const DOCKER_TIME_LENGTH: usize = "2023-01-31T19:41:19.2739340Z".len();
 /// The end of the name and the number of a process: `python3[26908]: `.
 const PROCESS_END: &str = "]: ";
 
+/// All its processes are one program here, because their lines are told apart by their own header.
+const POSTGRESQL: &str = "postgres";
+
 pub fn split(text: &str) -> Collected<'_> {
     let service = split_heroku(text).or_else(|| split_compose(text)).unwrap_or(Collected { program: "", text });
     let process = split_journald(service.text).unwrap_or(Collected { program: "", text: service.text });
@@ -27,8 +30,13 @@ pub fn split(text: &str) -> Collected<'_> {
 fn split_heroku(text: &str) -> Option<Collected<'_>> {
     let (header, text) = text.split_once(PROCESS_END)?;
     let (time, program) = header.split_once(' ')?;
-    let is_heroku = time.contains('T') && starts_with_time(time) && program.contains('[') && !program.contains(' ');
+    let is_heroku = time.contains('T') && starts_with_time(time) && has_process(program) && !program.contains(' ');
     is_heroku.then_some(Collected { program, text })
+}
+
+/// `app[web.1`, but not the level of `2025-08-25T08:10:09.594Z [error]: Failed query`.
+fn has_process(program: &str) -> bool {
+    program.find('[').is_some_and(|at| at > 0)
 }
 
 /// `api-1  | SELECT 1`, but not `debug | SELECT 1`
@@ -48,15 +56,16 @@ fn split_journald(text: &str) -> Option<Collected<'_>> {
     let [_, _, _, _, program] = words[..] else {
         return None;
     };
-    if !program.contains('[') || !starts_with_time(text) {
+    if !has_process(program) || !starts_with_time(text) {
         return None;
     }
-    if !program.starts_with("postgres") {
+    if !program.starts_with(POSTGRESQL) {
         return Some(Collected { program, text: rest });
     }
     // PostgreSQL needs its header, which has the number of the process, except in the lines that go on with an entry:
     // the server writes a tab before them.
-    rest.starts_with(['\t', ' ']).then_some(Collected { program: "", text: rest })
+    let text = if rest.starts_with(['\t', ' ']) { rest } else { text };
+    Some(Collected { program: POSTGRESQL, text })
 }
 
 /// With a time before each one, all the lines would look like a new entry: `2023-01-31T19:41:19.273934099Z FROM post`.
@@ -93,12 +102,20 @@ mod tests {
         check("api-1  | FROM tags", "api-1", "FROM tags");
         check("2021-06-03T16:52:39.457130+00:00 app[web.1]: FROM tags", "app[web.1", "FROM tags");
         check("Jun 28 02:43:47 host.local python3[26908]: FROM tags", "python3[26908", "FROM tags");
-        check("Apr 18 01:27:47 host postgres[792]: \tFROM tags", "", "\tFROM tags");
+        check("Apr 18 01:27:47 host postgres[792]: \tFROM tags", "postgres", "\tFROM tags");
+    }
+
+    #[test]
+    fn the_header_of_postgresql_stays_in_its_line() {
+        let line = "Apr 18 01:27:47 host postgres[792]: [21-1] LOG:  hello";
+        check(line, "postgres", line);
     }
 
     #[test]
     fn a_level_is_not_the_name_of_a_program() {
         check("debug | FROM tags", "", "FROM tags");
+        let line = "2025-08-25T08:10:09.594Z [error]: Failed query: delete from tags";
+        check(line, "", line);
     }
 
     #[test]
@@ -110,7 +127,6 @@ mod tests {
     #[test]
     fn other_lines_stay_as_they_are() {
         for line in [
-            "Apr 18 01:27:47 host postgres[792]: [21-1] LOG:  hello",
             "2024-09-23 00:44:19 [INF] from",
             "2018-04-30 20:14:20,274:INFO:sqlalchemy.engine.base.Engine:SELECT EXISTS (SELECT 1",
         ] {
