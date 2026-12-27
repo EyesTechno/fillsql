@@ -3,7 +3,7 @@ use super::Entry;
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::object::statement_of;
-use crate::sql::starts_with_inner_word;
+use crate::sql::{looks_like_sql, starts_with_inner_word};
 
 pub enum Unpacked {
     Entries(Vec<Entry>),
@@ -30,9 +30,9 @@ pub fn unpack(json: &Line) -> Option<Unpacked> {
         return Some(Unpacked::Docker(log.to_string()));
     }
     let program = &json.program;
-    let line_of_program = |line: Line| Entry::Line(Line { program: program.clone(), ..line });
     if let Some(lines) = server_lines(&pairs) {
-        return Some(Unpacked::Entries(lines.iter().map(|line| line_of_program(Line::new(line))).collect()));
+        let lines = lines.iter().map(|line| Line::new(line)).collect();
+        return Some(Unpacked::Entries(entries_of(program, lines)));
     }
     if let Some(statement) = statement_of(&pairs, STATEMENT_KEYS).or_else(|| statement_inside(&pairs)) {
         return Some(Unpacked::Entries(vec![Entry::Statement { program: program.clone(), statement }]));
@@ -41,8 +41,27 @@ pub fn unpack(json: &Line) -> Option<Unpacked> {
     if messages.is_empty() {
         return None;
     }
-    let lines = messages.iter().flat_map(|message| message_lines(&pairs, message));
-    Some(Unpacked::Entries(lines.map(line_of_program).collect()))
+    let lines = messages.iter().flat_map(|message| message_lines(&pairs, message)).collect();
+    Some(Unpacked::Entries(entries_of(program, lines)))
+}
+
+/// Takes the message out of an object with each key in its own line: `"sql": "Executing (default): SELECT \"id\" ..."`.
+/// If the text is only a statement, the reader of objects needs the line as it is, to find its values.
+pub fn unpack_field(line: &Line) -> Option<Vec<Entry>> {
+    let (key, value) = line.text.split_once(": ").filter(|(_, value)| value.contains('\\'))?;
+    let key = key.trim().trim_matches('"');
+    if !MESSAGE_KEYS.contains(&key) && !STATEMENT_KEYS.contains(&key) {
+        return None;
+    }
+    let (Node::Text(message), rest) = literal::read(value)? else {
+        return None;
+    };
+    let is_whole = matches!(rest.trim(), "" | ",");
+    (is_whole && !looks_like_sql(&message)).then(|| entries_of(&line.program, message_lines(&Vec::new(), &message)))
+}
+
+fn entries_of(program: &str, lines: Vec<Line>) -> Vec<Entry> {
+    lines.into_iter().map(|line| Entry::Line(Line { program: program.to_string(), ..line })).collect()
 }
 
 /// Docker cuts a line of more than 16 KB in several objects, and only the last one has the line break.
