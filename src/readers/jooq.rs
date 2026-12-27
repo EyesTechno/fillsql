@@ -17,14 +17,14 @@ pub struct Jooq {
 }
 
 const WITH_PLACES: Format = Format {
-    after_mark: |text| after(text, "Executing query  ").or_else(|| after(text, "Executing batch query  ")),
+    after_mark: |text| after(text, "Executing query ").or_else(|| after(text, "Executing batch query ")),
     whole: |_| Vec::new(),
     without_end: Statement::without_values,
     has_end_mark: false,
 };
 
 const WITH_VALUES: Format = Format {
-    after_mark: |text| after(text, "-> with bind values  "),
+    after_mark: |text| after(text, "-> with bind values "),
     whole: |_| Vec::new(),
     without_end: statement_with_values,
     has_end_mark: false,

@@ -20,7 +20,8 @@ pub struct Params {
     doubt: Option<Doubt>,
 }
 
-const QUERY_MARKS: &[&str] = &["query: ", "query failed: ", "query is slow: ", "prisma:query ", "query:"];
+const QUERY_MARKS: &[&str] =
+    &["query: ", "query failed: ", "query error: ", "query is slow: ", "prisma:query ", "query:"];
 const COMMENT_MARKS: &[&str] = &["-- parameters: ", "--parameters: ", "-- params: "];
 const VALUE_MARKS: &[&str] = &["params:", "parameters:"];
 

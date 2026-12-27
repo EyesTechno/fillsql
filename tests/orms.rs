@@ -20,11 +20,19 @@ begin []
 [debug] QUERY OK db=0.3ms
 SELECT 1 FROM t []
 [debug] QUERY OK db=0.3ms
+SELECT a
+FROM t
+WHERE b = $1
+ [4]
+[debug] QUERY OK db=0.3ms
 SELECT [a] FROM [t] WHERE ([b] = @1) AND ([c] = @2) [5, "x"]
 "#,
         r#"SELECT t0."a [b" FROM "t" AS t0 WHERE (t0."b" = 'it''s "x"') AND (t0."c" = ANY('{"a","b"}')) LIMIT 1;
 INSERT INTO "t" ("a","b","c","d","e") VALUES ('2025-11-14 13:15:37.007177Z','\x8361',NULL,1.50,'2025-11-14');
 SELECT 1 FROM t;
+SELECT a
+FROM t
+WHERE b = 4;
 SELECT [a] FROM [t] WHERE ([b] = 5) AND ([c] = 'x');
 "#,
     );
