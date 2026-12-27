@@ -1,7 +1,7 @@
 use super::{Reader, LONGEST_TEXT};
-use crate::change::needs_more;
+use crate::change::{has_open_parenthesis, needs_more};
 use crate::line::Line;
-use crate::sql::{is_piece_of_sql, looks_like_sql};
+use crate::sql::{is_indented, is_piece_of_sql, looks_like_sql};
 use crate::value::{Doubt, Statement};
 
 /// How a log writes its statements: each one after a mark, in one line or in several.
@@ -49,8 +49,9 @@ impl Marked {
 
     fn is_next_line(&self, sql: &str, line: &Line) -> bool {
         let is_expected = self.format.has_end_mark && !line.text.trim().is_empty();
-        let is_next = is_expected || is_piece_of_sql(&line.text) || is_below(sql, &line.text) || needs_more(sql);
-        !line.starts_entry() && is_next
+        let is_inside = is_indented(&line.text) && has_open_parenthesis(sql);
+        let has_place = is_inside || is_below(sql, &line.text) || needs_more(sql);
+        !line.starts_entry() && (is_expected || is_piece_of_sql(&line.text) || has_place)
     }
 }
 

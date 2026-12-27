@@ -7,7 +7,8 @@ pub const GORM: Format = Format { after_mark, whole: |_| Vec::new(), without_end
 
 fn after_mark(text: &str) -> Option<&str> {
     let (time, rest) = text.split_once("[rows:")?;
-    let (_, sql) = rest.split_once("] ")?;
+    // The statement can start in the next line, and an editor can have taken out the space at the end of this one.
+    let (_, sql) = rest.split_once("] ").or_else(|| rest.strip_suffix(']').map(|rows| (rows, "")))?;
     time.trim_end().ends_with("ms]").then_some(sql)
 }
 

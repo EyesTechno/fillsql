@@ -83,6 +83,29 @@ const INNER_WORDS: &[&str] = &[
     "case",
 ];
 
+/// The same, but a sentence can start with them too, so they count only in a line with spaces before it.
+const INDENTED_WORDS: &[&str] = &[
+    "add",
+    "asc",
+    "between",
+    "collate",
+    "desc",
+    "distinct",
+    "do",
+    "ilike",
+    "is",
+    "lateral",
+    "like",
+    "natural",
+    "over",
+    "partition",
+    "top",
+    "window",
+];
+
+/// `|| b` or `= c` in a line with spaces before it.
+const INDENTED_OPERATORS: &[&str] = &["||", "::", "->", "#>", "+ ", "- ", "= ", "<", ">", "!="];
+
 pub fn looks_like_sql(text: &str) -> bool {
     let start = text.trim_start().trim_start_matches(['(', '{', ' ']);
     start.starts_with("/*") || starts_with_word(start, FIRST_WORDS)
@@ -105,14 +128,30 @@ pub fn continues_after_gap(sql: &str, line: &str) -> bool {
 
 /// Is this line part of the statement of the line before it?
 pub fn continues_sql(line: &str) -> bool {
-    let is_indented = line.starts_with([' ', '\t']) && !line.trim().is_empty();
-    is_indented || is_piece_of_sql(line)
+    is_indented(line) && !is_stack_frame(line) || is_piece_of_sql(line)
+}
+
+pub fn is_indented(line: &str) -> bool {
+    line.starts_with([' ', '\t']) && !line.trim().is_empty()
 }
 
 /// Does this line look like SQL by itself, wherever it is?
 pub fn is_piece_of_sql(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with(['(', ')', ',']) || line.starts_with("-- ") || starts_with_inner_word(line) || looks_like_sql(line)
+    let text = line.trim_start();
+    let has_mark = text.starts_with(['(', ')', ',']) || text.starts_with("-- ");
+    has_mark || starts_with_inner_word(text) || looks_like_sql(text) || is_indented_piece(line)
+}
+
+fn is_indented_piece(line: &str) -> bool {
+    let text = line.trim_start();
+    let has_operator = INDENTED_OPERATORS.iter().any(|operator| text.starts_with(operator));
+    is_indented(line) && (has_operator || (starts_with_word(text, INDENTED_WORDS) && !is_sentence(text)))
+}
+
+/// `    at Query.run (/app/query.js:50:12)`, which is written after a statement and not `AT TIME ZONE 'UTC'`.
+fn is_stack_frame(line: &str) -> bool {
+    let place = line.trim_start().strip_prefix("at ");
+    place.is_some_and(|place| !starts_with_word(place, &["time"]))
 }
 
 pub fn starts_with_inner_word(text: &str) -> bool {
