@@ -301,6 +301,27 @@ pub fn has_percent_place(sql: &str) -> bool {
     false
 }
 
+/// How many values a statement needs if its places have names: `:name` or `%(name)s`. `@name` can be a variable.
+pub fn count_names(sql: &str) -> usize {
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < sql.len() {
+        let (before, rest) = sql.split_at(at);
+        let length = quoted_length(rest).unwrap_or_else(|| plain_length(rest));
+        // `a[1:n]` and `data:name` have no place.
+        let can_be_place = !before.ends_with(|letter: char| letter.is_alphanumeric() || "_])\"".contains(letter));
+        let name = match rest.strip_prefix(':') {
+            Some(after) if can_be_place => &after[..word_length(after)],
+            _ => rest.strip_prefix("%(").and_then(|after| after.split_once(")s")).map_or("", |(name, _)| name),
+        };
+        if name.starts_with(char::is_alphabetic) && !names.contains(&name) {
+            names.push(name);
+        }
+        at += length;
+    }
+    names.len()
+}
+
 pub fn count_places(pieces: &[Piece]) -> usize {
     let positions = pieces.iter().filter_map(|piece| match piece {
         Piece::Position(position) | Piece::Number(position) => Some(position + 1),

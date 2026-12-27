@@ -20,7 +20,7 @@ pub fn fill(statement: &Statement, dialect: Dialect) -> String {
     let pieces = sql::split(&statement.sql, &statement.values);
     let mut notes: Vec<String> = doubts_of_text(statement).map(str::to_string).collect();
     let mut remarks = Vec::new();
-    let filled = match count_problem(&pieces, &statement.values) {
+    let filled = match count_problem(&statement.sql, &pieces, &statement.values) {
         Some(problem) => {
             notes.push(problem);
             statement.sql.clone()
@@ -69,11 +69,14 @@ fn commented(sql: &str) -> String {
 }
 
 /// With one value more or less than places, any of them could be in the wrong place.
-fn count_problem(pieces: &[Piece], values: &Values) -> Option<String> {
+fn count_problem(sql: &str, pieces: &[Piece], values: &Values) -> Option<String> {
     let Values::Ordered(values) = values else {
         return None;
     };
-    let places = sql::count_places(pieces);
+    let places = match sql::count_places(pieces) {
+        0 if values.is_empty() => sql::count_names(sql),
+        places => places,
+    };
     // `$1` says which value it needs, so the others stay in their place without the spare ones.
     let has_spare_values = sql::has_numbers(pieces) && places < values.len();
     if places == values.len() || has_spare_values {
@@ -297,6 +300,17 @@ mod tests {
     fn nothing_is_filled_if_the_values_do_not_match_the_places() {
         let filled = ordered("select ?, ?", &[Value::Null]);
         assert_eq!(filled, "-- fillsql: not filled, because it has 2 places and the log has 1 values\nselect ?, ?;\n");
+    }
+
+    #[test]
+    fn a_place_with_a_name_and_no_value_has_a_comment() {
+        let note = "-- fillsql: the log has no values for this statement, which needs 1\n";
+        for sql in ["select a from t where b = :b or c = :b", "select a from t where b = %(b)s::uuid"] {
+            assert_eq!(ordered(sql, &[]), format!("{note}{sql};\n"));
+        }
+        for sql in ["select a::int, b[1:n], c:d, '10:30 :b', \"e\":f from t", "select a -- :b\n from t"] {
+            assert_eq!(ordered(sql, &[]), format!("{sql};\n"));
+        }
     }
 
     #[test]
