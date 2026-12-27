@@ -50,6 +50,14 @@ fn a_migration_of_entity_framework_has_several_statements() {
 }
 
 #[test]
+fn a_sum_at_the_end_is_not_the_time_of_the_logger() {
+    let sql = "UPDATE t SET a = 1 WHERE b = c +1";
+    check(&format!("Executing (default): {sql}\n"), &format!("{sql};\n"));
+    check(&format!("  knex:query {sql} undefined +2ms\n  knex:bindings [] undefined +0ms\n"), &format!("{sql};\n"));
+    check(&format!("  knex:query {sql}\n  knex:bindings []\n"), &format!("{sql};\n"));
+}
+
+#[test]
 fn half_of_a_where() {
     let start = "10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t WHERE a = ?\n10:00 INFO something else\n";
     let values = "10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)\n";

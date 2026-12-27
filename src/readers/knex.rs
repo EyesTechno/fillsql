@@ -1,3 +1,4 @@
+use super::debug_time::without_debug_time;
 use super::Reader;
 use crate::line::Line;
 use crate::literal::{self, Node};
@@ -112,8 +113,7 @@ fn sql_keys(pairs: &[(Node, Node)]) -> &'static [&'static str] {
 
 /// `debug` writes the name of the transaction, or `undefined`, and a time after the statement.
 fn without_transaction(text: &str) -> &str {
-    let is_time = |word: &str| word.starts_with(|first: char| first.is_ascii_digit()) && !word.contains(' ');
-    let text = text.rsplit_once(" +").filter(|(_, time)| is_time(time)).map_or(text, |(text, _)| text);
+    let text = without_debug_time(text);
     let is_transaction = |word: &str| word == "undefined" || word.starts_with("trx");
     text.rsplit_once(' ').filter(|(_, last)| is_transaction(last)).map_or(text, |(sql, _)| sql)
 }
