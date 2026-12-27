@@ -133,10 +133,9 @@ TRACE [exec-2] o.h.t.d.s.BasicBinder : binding parameter [2] as [BIGINT] - [2]
 ";
     check_comment(other_thread, MIXED, "DELETE FROM a WHERE id = 1");
     let engine = "INFO sqlalchemy.engine.Engine";
-    check_comment(
+    check(
         &format!("{engine} DELETE FROM a WHERE id = ?\n{engine} DELETE FROM b WHERE id = ?\n{engine} [raw sql] (1,)\n"),
-        MIXED,
-        "DELETE FROM b WHERE id = 1",
+        &format!("{without_values}{MIXED}{COMMENT}-- DELETE FROM b WHERE id = 1;\n"),
     );
 }
 
