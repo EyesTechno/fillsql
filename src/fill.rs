@@ -52,6 +52,7 @@ fn doubts_of_text(statement: &Statement) -> impl Iterator<Item = &'static str> {
         Doubt::Mixed => "are these its values? The log has two statements before them",
         Doubt::LongLine => "is the statement complete? Its line is as long as the longest one that some loggers write",
         Doubt::CutValues => "are its values complete? The log says that it can have only the start of the long ones",
+        Doubt::DottedValue => "are its values complete? One of them ends in ..., as the ones that the log cuts do",
         Doubt::Unquoted => {
             "are its texts right? The log has them without quotes, so it does not say where each one ends"
         }

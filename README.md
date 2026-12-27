@@ -74,7 +74,7 @@ You do not have to say which one it is, and one log can have several.
 | jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
 | datasource-proxy | `Query:["select ... ?"], Params:[(42,Ann)]` |
 | P6Spy | `...\|statement\|connection 4\|url ...\|` and the statement twice, the second time with its values, and its `MultiLineFormat` |
-| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values |
+| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values. Also the `STATEMENT:` of the errors and the `Query Text:` of `auto_explain`, with their values if the log has them |
 
 These logs can also be inside another format:
 
@@ -93,7 +93,7 @@ Some of them do not write the values until you ask:
 - **Knex:** `debug: true`, or `DEBUG=knex:query,knex:bindings`.
 - **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
 - **Laravel:** `DB::enableQueryLog();` before the queries and `dd(DB::getQueryLog());` after them, or `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
-- **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
+- **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`. For the statements that fail, `log_parameter_max_length_on_error = -1`.
 
 ## Why not just replace each `?`
 

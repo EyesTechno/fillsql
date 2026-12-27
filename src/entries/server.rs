@@ -4,6 +4,9 @@ pub struct ServerEntry<'a> {
     pub severity: &'a str,
     pub message: &'a str,
     pub detail: &'a str,
+    pub context: &'a str,
+    /// The statement that failed.
+    pub statement: &'a str,
 }
 
 impl ServerEntry<'_> {
@@ -13,8 +16,9 @@ impl ServerEntry<'_> {
             format!("00:00:00 [{}] {mark}:  {text}", self.process)
         };
         let mut text = entry(self.severity, self.message);
-        if !self.detail.is_empty() {
-            text = text + "\n" + &entry("DETAIL", self.detail);
+        let others = [("DETAIL", self.detail), ("CONTEXT", self.context), ("STATEMENT", self.statement)];
+        for (mark, other) in others.into_iter().filter(|(_, other)| !other.is_empty()) {
+            text = text + "\n" + &entry(mark, other);
         }
         text.split('\n').map(|line| format!("{line}\n")).collect()
     }

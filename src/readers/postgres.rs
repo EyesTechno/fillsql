@@ -8,6 +8,13 @@ use crate::value::{Doubt, Statement, Value, Values};
 /// LOG:  execute <unnamed>: SELECT * FROM users WHERE id = $1
 /// DETAIL:  parameters: $1 = '42'
 /// LOG:  statement: SELECT * FROM users WHERE id = 42
+/// ERROR:  division by zero
+/// CONTEXT:  unnamed portal with parameters: $1 = '0'
+/// STATEMENT:  SELECT 1 / $1
+/// LOG:  duration: 3.651 ms  plan:
+///     Query Text: SELECT * FROM users WHERE id = $1
+///     Query Parameters: $1 = '42'
+///     Seq Scan on users  (cost=0.00..1.01 rows=1 width=36)
 /// ```
 #[derive(Default)]
 pub struct Postgres {
@@ -15,53 +22,90 @@ pub struct Postgres {
     waiting: Vec<Executed>,
     is_in_statement: bool,
     /// Values that go on in the next line, because one of them has a line break.
-    unfinished: Option<(String, String)>,
+    unfinished: Option<Parameters>,
+    /// The values of a statement that failed, which come before it.
+    failed: Option<Parameters>,
+    /// The process whose plan is in the next lines.
+    planner: Option<String>,
+    /// The last statement of each process, to know its copy.
+    last: Vec<(String, String, Source)>,
 }
 
 struct Executed {
     process: String,
     sql: String,
+    source: Source,
     /// A `statement:` has its values in it, and `execute` has them in another line.
     is_in_place: bool,
+    /// The values that came before the statement.
+    values: Option<Vec<Value>>,
     doubt: Option<Doubt>,
+    /// The one before it, which needs values. If this is the same statement, this is the one that can have them.
+    before: Option<Box<Executed>>,
+}
+
+/// The server can write the same statement when it starts, when it fails and with its plan.
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Log,
+    Error,
+    Plan,
+}
+
+struct Parameters {
+    process: String,
+    mark: &'static str,
+    text: String,
 }
 
 const LOG: &str = "LOG:";
 const DETAIL: &str = "DETAIL:";
+const CONTEXT: &str = "CONTEXT:";
+const STATEMENT: &str = "STATEMENT:  ";
+const MARKS: &[&str] = &[LOG, DETAIL, CONTEXT, STATEMENT];
+
+const PLAN: &str = "plan:";
+const PLAN_STATEMENT: &str = "Query Text: ";
+const PLAN_PARAMETERS: &str = "Query Parameters: ";
+/// Every plan has it in its first line.
+const PLAN_COST: &str = "  (cost=";
+
+/// What is before the values, in any of the marks and in capitals or not.
+const PARAMETERS: &str = "parameters: ";
+/// More processes than these do not write at the same time.
+const MOST_PROCESSES: usize = 200;
 
 impl Reader for Postgres {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
-        let can_go_on = |detail: &str| !line.has_time() && detail.len() < LONGEST_TEXT;
-        if let Some((process, detail)) = self.unfinished.take().filter(|(_, detail)| can_go_on(detail)) {
-            return self.read_values(process, format!("{detail}\n{}", without_tab(&line.text))).into_iter().collect();
+        let can_go_on = |parameters: &Parameters| !line.has_time() && parameters.text.len() < LONGEST_TEXT;
+        if let Some(mut parameters) = self.unfinished.take().filter(can_go_on) {
+            parameters.text = format!("{}\n{}", parameters.text, without_tab(&line.text));
+            return self.read_values(parameters);
         }
         if self.is_in_statement && !line.starts_entry() {
-            if let Some(executed) = self.waiting.last_mut() {
-                executed.sql.push('\n');
-                executed.sql.push_str(without_tab(&line.text));
-            }
-            return Vec::new();
+            return self.go_on(without_tab(&line.text));
         }
         self.is_in_statement = false;
-        if let Some(detail) = line.text.split_once(DETAIL).map(|(_, detail)| detail.trim_start()) {
-            return self.read_values(process_of(line, DETAIL), detail.to_string()).into_iter().collect();
+        if let Some(sql) = line.text.trim_start().strip_prefix(PLAN_STATEMENT) {
+            let process = self.planner.take().unwrap_or_default();
+            return self.start(process, sql, Source::Plan);
         }
-        let Some((_, message)) = line.text.split_once(LOG) else {
+        let first_mark = MARKS.iter().filter_map(|mark| Some((line.text.find(mark)?, *mark))).min();
+        let Some((at, mark)) = first_mark else {
             return Vec::new();
         };
-        let process = process_of(line, LOG);
-        let finished = self.take(&process);
-        if let Some((action, sql)) = executed_sql(message) {
-            let is_in_place = action == "statement";
-            self.waiting.push(Executed { process, sql: sql.to_string(), is_in_place, doubt: None });
-            self.is_in_statement = true;
+        let process = process_of(line, mark);
+        let message = line.text[at + mark.len()..].trim_start();
+        match mark {
+            LOG => self.read_message(process, message),
+            STATEMENT => self.start(process, message, Source::Error),
+            _ => self.read_values(Parameters { process, mark, text: message.to_string() }),
         }
-        finished.map(Executed::without_values).into_iter().collect()
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        let waiting = self.waiting.drain(..).filter(|executed| looks_like_sql(&executed.sql));
-        waiting.map(Executed::without_values).collect()
+        let waiting = std::mem::take(&mut self.waiting);
+        waiting.into_iter().flat_map(|executed| self.end(executed)).collect()
     }
 
     fn is_in_statement(&self) -> bool {
@@ -75,36 +119,146 @@ impl Reader for Postgres {
     }
 }
 
-impl Executed {
-    fn without_values(self) -> Statement {
-        let statement =
-            if self.is_in_place { Statement::in_place(&self.sql) } else { Statement::without_values(&self.sql) };
-        statement.with_doubt(self.doubt)
-    }
-}
-
 impl Postgres {
-    fn read_values(&mut self, process: String, detail: String) -> Option<Statement> {
-        let is_values = detail.get(..11).is_some_and(|start| start.eq_ignore_ascii_case("parameters:"));
-        if !is_values {
-            return None;
+    fn read_message(&mut self, process: String, message: &str) -> Vec<Statement> {
+        if message.starts_with("duration:") && message.trim_end().ends_with(PLAN) {
+            self.planner = Some(process.clone());
         }
+        let Some((action, sql)) = executed_sql(message) else {
+            return self.take(&process).map(|executed| self.end(executed)).unwrap_or_default();
+        };
+        let finished = self.start(process, sql, Source::Log);
+        if let Some(newest) = self.waiting.last_mut() {
+            newest.is_in_place = action == "statement";
+        }
+        finished
+    }
+
+    /// The statement of this process before this one will not get more values.
+    fn start(&mut self, process: String, sql: &str, source: Source) -> Vec<Statement> {
+        let mut before = self.take(&process);
+        let mut finished = Vec::new();
+        if let Some(executed) = before.take_if(|before| before.source == Source::Log || before.values.is_some()) {
+            finished = self.end(executed);
+        } else if let Some(executed) = &mut before {
+            finished = self.end_before(executed);
+        }
+        let failed = self.failed.take_if(|failed| source == Source::Error && failed.process == process);
+        self.waiting.push(Executed {
+            process,
+            sql: sql.to_string(),
+            source,
+            is_in_place: false,
+            values: failed.and_then(|failed| failed.values()),
+            doubt: None,
+            before: before.map(Box::new),
+        });
+        self.is_in_statement = true;
+        finished
+    }
+
+    fn go_on(&mut self, text: &str) -> Vec<Statement> {
+        let Some(newest) = self.waiting.last_mut() else {
+            return Vec::new();
+        };
+        if newest.source == Source::Plan {
+            if let Some(values) = text.trim_start().strip_prefix(PLAN_PARAMETERS) {
+                self.is_in_statement = false;
+                let process = newest.process.clone();
+                return self.read_values(Parameters { process, mark: DETAIL, text: format!("{PARAMETERS}{values}") });
+            }
+            if text.contains(PLAN_COST) {
+                self.is_in_statement = false;
+                return Vec::new();
+            }
+        }
+        newest.sql.push('\n');
+        newest.sql.push_str(text);
+        Vec::new()
+    }
+
+    fn read_values(&mut self, parameters: Parameters) -> Vec<Statement> {
+        let Some(values) = parameters.values() else {
+            return Vec::new();
+        };
         // A quote inside a value is doubled, so an odd number means that the last value has no end yet.
-        if detail.matches('\'').count() % 2 == 1 {
-            self.unfinished = Some((process, detail));
-            return None;
+        if parameters.text.matches('\'').count() % 2 == 1 {
+            self.unfinished = Some(parameters);
+            return Vec::new();
+        }
+        if parameters.mark == CONTEXT {
+            self.failed = Some(parameters);
+            return Vec::new();
         }
         // People paste the second line without its start. With only one statement there is no doubt.
-        let is_cut = process.is_empty() && self.waiting.len() == 1;
-        let executed = if is_cut { self.waiting.pop() } else { self.take(&process) }?;
-        let values = Values::Ordered(read_values(&detail[11..]));
-        Some(Statement::new(&executed.sql, values).with_doubt(executed.doubt))
+        let is_cut = parameters.process.is_empty() && self.waiting.len() == 1;
+        let executed = if is_cut { self.waiting.pop() } else { self.take(&parameters.process) };
+        executed.map(|executed| self.end(Executed { values: Some(values), ..executed })).unwrap_or_default()
     }
 
     fn take(&mut self, process: &str) -> Option<Executed> {
         let at = self.waiting.iter().position(|executed| executed.process == process)?;
-        Some(self.waiting.remove(at)).filter(|executed| looks_like_sql(&executed.sql))
+        Some(self.waiting.remove(at))
     }
+
+    fn end(&mut self, mut executed: Executed) -> Vec<Statement> {
+        let mut statements = self.end_before(&mut executed);
+        if looks_like_sql(&executed.sql) && !self.is_copy(&executed) {
+            statements.push(executed.statement());
+        }
+        statements
+    }
+
+    fn end_before(&mut self, executed: &mut Executed) -> Vec<Statement> {
+        let before = executed.before.take().filter(|before| before.sql.trim() != executed.sql.trim());
+        before.map(|before| self.end(*before)).unwrap_or_default()
+    }
+
+    /// Has the log written this statement already, in another way?
+    fn is_copy(&mut self, executed: &Executed) -> bool {
+        let sql = executed.sql.trim().to_string();
+        let before = self.last.iter().position(|(process, ..)| *process == executed.process);
+        let last = before.map(|at| self.last.remove(at));
+        if last.is_some_and(|(_, last, source)| last == sql && source != executed.source) {
+            return true;
+        }
+        if self.last.len() == MOST_PROCESSES {
+            self.last.remove(0);
+        }
+        self.last.push((executed.process.clone(), sql, executed.source));
+        false
+    }
+}
+
+impl Executed {
+    fn statement(self) -> Statement {
+        let sql = &self.sql;
+        let statement = match self.values {
+            Some(values) => {
+                let doubt = values.iter().any(is_dotted).then_some(Doubt::DottedValue);
+                Statement::new(sql, Values::Ordered(values)).with_doubt(doubt)
+            }
+            None if self.is_in_place || !sql.contains("$1") => Statement::in_place(sql),
+            None => Statement::without_values(sql),
+        };
+        let doubt = self.doubt.or(statement.doubt);
+        // The values of an error come before the statement, so they do not say that it is whole.
+        let is_end_known = statement.is_end_known && self.source != Source::Error;
+        Statement { doubt, is_end_known, ..statement }
+    }
+}
+
+impl Parameters {
+    /// The values in `parameters: $1 = '42'` or `unnamed portal with parameters: $1 = '42'`.
+    fn values(&self) -> Option<Vec<Value>> {
+        let first_value = self.text.find("$1 = ")?;
+        let is_list = self.text[..first_value].to_ascii_lowercase().ends_with(PARAMETERS);
+        is_list.then(|| read_values(&self.text[first_value..]))
+    }
+}
+
+fn is_dotted(value: &Value) -> bool {
+    matches!(value, Value::Text(text) if text.ends_with("..."))
 }
 
 /// `[205]:[21]`, `[44447()-847] [SELECT]` and `postgres[792]: [21-1]`: only the first number is the process.
