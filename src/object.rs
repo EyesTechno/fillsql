@@ -1,23 +1,39 @@
 //! Takes the values of a statement out of what a program has printed: a list, or an object with a key for each one.
 
-use crate::literal::Node;
-use crate::sql::looks_like_sql;
-use crate::value::{Statement, Values};
+use crate::literal::{self, Node};
+use crate::sql::{looks_like_sql, without_first_comments};
+use crate::value::{Statement, Value, Values};
 
 const VALUE_KEYS: &[&str] = &["bindings", "params", "parameters", "args", "values"];
 
-/// The statement of an object that has it in `sql`, with its values in another key.
-pub fn statement_of(pairs: Vec<(Node, Node)>) -> Option<Statement> {
+/// pgx cuts long values: `abc (truncated 120 bytes)`.
+const CUT_MARK: &str = " (truncated ";
+
+/// The statement of an object that has it in one key, with its values in another.
+pub fn statement_of(pairs: &[(Node, Node)], sql_keys: &[&str]) -> Option<Statement> {
     let mut sql = None;
     let mut values = Values::Ordered(Vec::new());
     for (key, value) in pairs {
-        match (key.into_name()?.as_str(), value) {
-            ("sql", Node::Text(text)) => sql = Some(text),
-            (key, value) if VALUE_KEYS.contains(&key) => values = values_of(value).unwrap_or(values),
+        match (key.name()?, value) {
+            (key, Node::Text(text)) if sql_keys.contains(&key) => sql = Some(text),
+            ("args", Node::List(nodes)) => values = Values::Ordered(values_of_pgx(nodes)),
+            (key, value) if VALUE_KEYS.contains(&key) => values = values_of(value.clone()).unwrap_or(values),
             _ => {}
         }
     }
-    sql.filter(|sql| looks_like_sql(sql)).map(|sql| Statement::new(&sql, values))
+    sql.filter(|sql| looks_like_sql(without_first_comments(sql))).map(|sql| Statement::new(sql, values))
+}
+
+/// An object is how a type of the program looks as JSON, and the database got something else.
+pub fn values_of_pgx(nodes: &[Node]) -> Vec<Value> {
+    let value_of = |node: &Node| match node.clone() {
+        Node::Map(..) => Value::Missing,
+        node => match node.into_value() {
+            Value::Text(text) if text.contains(CUT_MARK) => Value::Missing,
+            value => value,
+        },
+    };
+    nodes.iter().map(value_of).collect()
 }
 
 pub fn values_of(node: Node) -> Option<Values> {
@@ -35,6 +51,8 @@ pub fn values_of(node: Node) -> Option<Values> {
                 Values::Named(named.into_iter().map(without_mark).collect())
             })
         }
+        // Prisma writes the list as a text: `"[42]"`.
+        Node::Text(text) => literal::read_all(&text).filter(|node| matches!(node, Node::List(_))).and_then(values_of),
         _ => None,
     }
 }

@@ -1,0 +1,46 @@
+use crate::entries::{Entries, Entry};
+use crate::fill::{fill, Dialect};
+use crate::readers::Readers;
+use crate::value::Statement;
+
+/// Turns the lines of a log into statements that can run.
+pub struct Log {
+    entries: Entries,
+    readers: Readers,
+    dialect: Dialect,
+}
+
+impl Log {
+    pub fn new(dialect: Dialect) -> Log {
+        Log { entries: Entries::default(), readers: Readers::new(), dialect }
+    }
+
+    /// Reads one line, with its end, and returns the statements whose values are known with it.
+    pub fn read(&mut self, raw: &str) -> String {
+        let entries = self.entries.read(raw);
+        self.fill_entries(entries)
+    }
+
+    /// Returns the statements that were waiting for more lines.
+    pub fn finish(&mut self) -> String {
+        let entries = self.entries.finish();
+        let text = self.fill_entries(entries);
+        let statements = self.readers.finish();
+        text + &self.fill_all(&statements)
+    }
+
+    fn fill_entries(&mut self, entries: Vec<Entry>) -> String {
+        let mut statements = Vec::new();
+        for entry in entries {
+            statements.extend(match entry {
+                Entry::Line(line) => self.readers.read(&line),
+                Entry::Statement(statement) => self.readers.add(statement),
+            });
+        }
+        self.fill_all(&statements)
+    }
+
+    fn fill_all(&self, statements: &[Statement]) -> String {
+        statements.iter().map(|statement| fill(statement, self.dialect)).collect()
+    }
+}

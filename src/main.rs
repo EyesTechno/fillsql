@@ -2,9 +2,11 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
 mod change;
+mod entries;
 mod fill;
 mod line;
 mod literal;
+mod log;
 mod object;
 mod options;
 mod readers;
@@ -12,9 +14,8 @@ mod sql;
 mod value;
 
 use fill::Dialect;
-use line::Line;
+use log::Log;
 use options::{Action, HELP};
-use readers::Readers;
 
 const FAILURE: u8 = 2;
 
@@ -48,20 +49,16 @@ fn run() -> Result<(), String> {
 }
 
 /// Prints each statement as soon as its values are known, so that `tail -f app.log | fillsql` works.
-fn fill_log(mut log: impl BufRead, dialect: Dialect) -> Result<(), String> {
-    let mut readers = Readers::new();
+fn fill_log(mut input: impl BufRead, dialect: Dialect) -> Result<(), String> {
+    let mut log = Log::new(dialect);
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
-        let length = log.read_until(b'\n', &mut bytes).map_err(|error| error.to_string())?;
-        let statements =
-            if length == 0 { readers.finish() } else { readers.read(&Line::new(&String::from_utf8_lossy(&bytes))) };
-        for statement in &statements {
-            print(&fill::fill(statement, dialect))?;
-        }
+        let length = input.read_until(b'\n', &mut bytes).map_err(|error| error.to_string())?;
         if length == 0 {
-            return Ok(());
+            return print(&log.finish());
         }
+        print(&log.read(&String::from_utf8_lossy(&bytes)))?;
     }
 }
 

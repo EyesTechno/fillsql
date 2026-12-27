@@ -91,7 +91,7 @@ fn a_statement_that_ends_in_the_middle() {
 
 #[test]
 fn the_log_ends_in_the_middle_of_a_line() {
-    let note = "-- fillsql: is the statement complete? The log ends in the middle of its line\n";
+    let note = "-- fillsql: is the statement complete? The log does not have the end of one of its lines\n";
     check_comment("query: DELETE FROM t WHERE a = 1", note, "DELETE FROM t WHERE a = 1");
     check("query: DELETE FROM t WHERE a = 1\n", "DELETE FROM t WHERE a = 1;\n");
     check("query: DELETE FROM t WHERE a = $1 -- PARAMETERS: [1]", "DELETE FROM t WHERE a = 1;\n");

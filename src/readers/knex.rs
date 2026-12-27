@@ -73,7 +73,7 @@ impl Knex {
         // Only a line with a brace can be the last one.
         let node = if text.contains('}') { literal::read(&object).map(|(node, _)| node) } else { None };
         match node {
-            Some(Node::Map(pairs, _)) => statement_of(pairs),
+            Some(Node::Map(pairs, _)) => statement_of(&pairs, &["sql"]),
             _ => {
                 self.object = Some((object, lines)).filter(|(_, lines)| *lines < LONGEST_OBJECT);
                 None

@@ -59,6 +59,11 @@ You do not have to say which one it is, and one log can have several.
 | P6Spy | `...\|statement\|connection 4\|url ...\|` and the statement twice, the second time with its values, and its `MultiLineFormat` |
 | PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values |
 
+These logs can also be inside another format:
+
+- **JSON:** one object in each line, with the text in `message`, `msg`, `log` and other usual names, as the loggers of Java, Node.js, Python and .NET write it, and Docker. An object with the statement in `sql` or `query`, and the values in `args`, `params`, `parameters` or `bindings`, is read too.
+- **The server of PostgreSQL:** its `csvlog` and `jsonlog`, also inside the JSON of CloudNativePG, and syslog, which cuts the statements in several lines.
+
 Of the logs that have the values already, you get only the statements, without the rest of the line and with the same comments when something is not sure.
 
 Some of them do not write the values until you ask:
@@ -144,7 +149,6 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - Values that the log only describes, such as `<16 bytes of binary data>`, stay as a place with a comment.
 - A number in quotes is a text for the database. PostgreSQL logs write all values like that, and it understands them.
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
-- PostgreSQL statements that syslog cuts in lines with their own header.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
@@ -162,7 +166,7 @@ If you only need PostgreSQL logs, [pgBadger](https://github.com/darold/pgbadger)
 cargo test
 ```
 
-`src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places, `src/fill.rs` writes the values and `src/change.rs` looks for changes that are not complete. If it reads a log wrongly, open an issue with the lines, after changing the private values.
+`src/entries/` takes the entries out of JSON, CSV and syslog, `src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places, `src/fill.rs` writes the values and `src/change.rs` looks for changes that are not complete. If it reads a log wrongly, open an issue with the lines, after changing the private values.
 
 ## Licence
 

@@ -3,7 +3,7 @@
 
 use crate::value::{is_number, Value};
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     List(Vec<Node>),
     Tuple(Vec<Node>),
@@ -44,6 +44,13 @@ impl Node {
             Node::List(nodes) => Value::List(nodes.into_iter().map(Node::into_value).collect()),
             Node::Tuple(nodes) => Value::Tuple(nodes.into_iter().map(Node::into_value).collect()),
             Node::Map(pairs, source) => map_value(&pairs, source),
+        }
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Node::Text(text) | Node::Bare(text) => Some(text),
+            _ => None,
         }
     }
 

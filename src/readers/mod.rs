@@ -88,6 +88,12 @@ impl Readers {
         self.waiting.take_ready()
     }
 
+    /// Puts a statement that needs no reader in its place among the others.
+    pub fn add(&mut self, statement: Statement) -> Vec<Statement> {
+        self.waiting.add(statement);
+        self.waiting.take_ready()
+    }
+
     pub fn finish(&mut self) -> Vec<Statement> {
         for statement in self.readers.iter_mut().flat_map(|reader| reader.finish()) {
             self.waiting.add(statement);

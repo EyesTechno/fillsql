@@ -52,7 +52,7 @@ fn doubts_of_text(statement: &Statement) -> impl Iterator<Item = &'static str> {
         Doubt::Mixed => "are these its values? The log has two statements before them",
         Doubt::LongLine => "is the statement complete? Its line is as long as the longest one that some loggers write",
         Doubt::CutValues => "are its values complete? The log says that it can have only the start of the long ones",
-        Doubt::LogCut => "is the statement complete? The log ends in the middle of its line",
+        Doubt::LogCut => "is the statement complete? The log does not have the end of one of its lines",
     });
     let end = is_cut(&statement.sql).then_some("is the statement complete? It ends in the middle or has ... in it");
     doubt.into_iter().chain(end)

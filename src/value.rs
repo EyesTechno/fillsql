@@ -48,7 +48,7 @@ pub enum Doubt {
     Mixed,
     /// One of its lines is as long as the longest one that some loggers write.
     LongLine,
-    /// It is in the last line of the log, which has no end.
+    /// One of its lines has no end, as the last one of a log can have.
     LogCut,
     /// The log says that it has only the start of some values.
     CutValues,
