@@ -3,7 +3,8 @@ use crate::sql::has_percent_place;
 use crate::value::{Doubt, Statement, Values};
 
 /// `(0.001) SELECT ... WHERE "id" = 42; args=(42,); alias=default`: the values are already in the statement.
-pub const DJANGO: Format = Format { after_mark, whole, without_end, has_end_mark: true };
+pub const DJANGO: Format =
+    Format { after_mark, whole: |text| whole(text).into_iter().collect(), without_end, has_end_mark: true };
 
 const DECIMALS_OF_TIME: usize = 3;
 

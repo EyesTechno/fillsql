@@ -4,7 +4,8 @@ use crate::object::values_of;
 use crate::value::{Doubt, Statement, Values};
 
 /// The errors of Doctrine: `An exception occurred while executing 'SELECT ... WHERE id = ?' with params [42]:`
-pub const DOCTRINE_ERROR: Format = Format { after_mark, whole, without_end, has_end_mark: true };
+pub const DOCTRINE_ERROR: Format =
+    Format { after_mark, whole: |text| whole(text).into_iter().collect(), without_end, has_end_mark: true };
 
 const VALUES_MARK: &str = "' with params ";
 

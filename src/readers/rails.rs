@@ -5,7 +5,12 @@ use crate::value::{Statement, Value, Values};
 /// `User Load (0.3ms)  SELECT ... WHERE "id" = $1 LIMIT $2  [["id", 1], ["LIMIT", 1]]`
 ///
 /// A statement that the program wrote in several lines is in several lines here too.
-pub const RAILS: Format = Format { after_mark, whole, without_end: Statement::without_values, has_end_mark: false };
+pub const RAILS: Format = Format {
+    after_mark,
+    whole: |text| whole(text).into_iter().collect(),
+    without_end: Statement::without_values,
+    has_end_mark: false,
+};
 
 const AFTER_TIME: &str = "ms) ";
 const VALUES_START: &str = " [[";

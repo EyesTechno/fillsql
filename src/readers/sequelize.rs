@@ -7,7 +7,7 @@ use crate::value::{Statement, Values};
 /// `logQueryParameters`. Without places, they are in the statement.
 pub const SEQUELIZE: Format = Format {
     after_mark,
-    whole,
+    whole: |text| whole(text).into_iter().collect(),
     without_end: |text| Statement::without_values(without_time(text)),
     has_end_mark: false,
 };

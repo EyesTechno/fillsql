@@ -55,6 +55,7 @@ You do not have to say which one it is, and one log can have several.
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
 | GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
 | jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
+| datasource-proxy | `Query:["select ... ?"], Params:[(42,Ann)]` |
 | P6Spy | `...\|statement\|connection 4\|url ...\|` and the statement twice, the second time with its values, and its `MultiLineFormat` |
 | PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values |
 
@@ -108,7 +109,7 @@ A `DELETE` or an `UPDATE` that looks complete and has no `WHERE` is ready to run
 
 If the log has nothing after a statement that says that it is whole, such as its values, and it changes data, it is printed five lines later, because the rest of it can come after a line of another thread. A log that was cut just between two conditions, `WHERE a = 1` and `AND b = 2`, looks complete if nothing of the above is there: read a statement before you run it.
 
-If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle, which joins the values with commas, if one of them has a comma.
+If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle or a log of datasource-proxy, which join the values with commas, if one of them has a comma.
 
 MySQL and MariaDB need `\\` where the other databases need `\`. `fillsql` writes it when the statement has names in backticks. For other statements, use `--mysql`; if you need to decide, a comment tells you.
 
@@ -147,6 +148,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
+- With datasource-proxy, a text such as `42` looks like a number, because it writes no quotes. And a line with several different statements in one batch is not read.
 - The formats that you can write for P6Spy, other than its own ones.
 - The bytes that GORM writes as `<binary>` are a place with a comment.
 
