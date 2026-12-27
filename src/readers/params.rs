@@ -28,10 +28,10 @@ impl Reader for Params {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         let text = line.text.as_str();
         if let Some((before, values)) = split_at(text, COMMENT_MARKS) {
-            let before_it = if split_at(before, QUERY_MARKS).is_some() { self.finish() } else { Vec::new() };
+            let before_it = if after_query_mark(before).is_some() { self.finish() } else { Vec::new() };
             return before_it.into_iter().chain(self.read_comment(before, values)).collect();
         }
-        if let Some((_, after)) = split_at(text, QUERY_MARKS) {
+        if let Some(after) = after_query_mark(text) {
             let finished = self.finish();
             return finished.into_iter().chain(self.read_query(after)).collect();
         }
@@ -72,8 +72,8 @@ impl Params {
     /// The statement can start in this line, or some lines before it.
     fn read_comment(&mut self, before: &str, values: &str) -> Option<Statement> {
         let doubt = self.doubt.take();
-        let sql = match (split_at(before, QUERY_MARKS), self.sql.take()) {
-            (Some((_, sql)), _) => sql.to_string(),
+        let sql = match (after_query_mark(before), self.sql.take()) {
+            (Some(sql), _) => sql.to_string(),
             (None, Some(sql)) => format!("{sql}\n{before}"),
             (None, None) => before.to_string(),
         };
@@ -161,6 +161,12 @@ fn joined_value(text: &str) -> Value {
         "false" => Value::boolean(false),
         text => Value::guess(text),
     }
+}
+
+fn after_query_mark(text: &str) -> Option<&str> {
+    let (before, after) = split_at(text, QUERY_MARKS)?;
+    // `doctrine.DEBUG: Executing query: SELECT ...` is of Doctrine, which has its own reader.
+    (!before.ends_with(".DEBUG: Executing ")).then_some(after)
 }
 
 /// Cuts at the first of the marks, in capitals or not.

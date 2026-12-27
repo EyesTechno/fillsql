@@ -46,6 +46,8 @@ You do not have to say which one it is, and one log can have several.
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
+| Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
+| Laravel | `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
 | GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
 | jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
@@ -60,6 +62,7 @@ Some of them do not write the values until you ask:
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
 - **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
 - **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
+- **Laravel:** `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
 - **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
 
 ## Why not just replace each `?`
@@ -136,6 +139,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
 - PostgreSQL statements that syslog cuts in lines with their own header.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
+- The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
 - The formats that you can write for P6Spy, other than its own ones.
 - The bytes that GORM writes as `<binary>` are a place with a comment.
 

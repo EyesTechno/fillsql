@@ -5,6 +5,7 @@ mod change;
 mod fill;
 mod line;
 mod literal;
+mod object;
 mod options;
 mod readers;
 mod sql;
