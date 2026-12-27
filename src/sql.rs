@@ -301,6 +301,19 @@ pub fn has_percent_place(sql: &str) -> bool {
     false
 }
 
+/// `SELECT \"id\"` or `SELECT \*`. No statement has a `\` outside its texts, names and comments.
+pub fn has_loose_backslash(sql: &str) -> bool {
+    let mut at = 0;
+    while at < sql.len() {
+        let rest = &sql[at..];
+        if rest.starts_with('\\') {
+            return true;
+        }
+        at += quoted_length(rest).unwrap_or_else(|| plain_length(rest));
+    }
+    false
+}
+
 /// How many values a statement needs if its places have names: `:name` or `%(name)s`. `@name` can be a variable.
 pub fn count_names(sql: &str) -> usize {
     let mut names = Vec::new();
@@ -509,6 +522,16 @@ mod tests {
         assert_eq!(places(r"select 'it\'s ? \'here\'' where a = ? and b = 'c' and d = ?"), 2);
         assert_eq!(places(r"select 'C:\' where a = ? and b = 'c' and d = ?"), 2);
         assert_eq!(places(r"select 'C:\\' where a = ? and b = 'c' and d = ?"), 2);
+    }
+
+    #[test]
+    fn finds_a_backslash_outside_the_texts() {
+        for sql in [r#"select \"id\" from t"#, r"select \* from t"] {
+            assert!(has_loose_backslash(sql), "{sql}");
+        }
+        for sql in [r"select 'C:\x', 'it\'s' from t", r#"select "a\b", `c\d` /* \ */ from t"#] {
+            assert!(!has_loose_backslash(sql), "{sql}");
+        }
     }
 
     #[test]

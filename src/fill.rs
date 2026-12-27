@@ -59,7 +59,9 @@ fn doubts_of_text(statement: &Statement) -> impl Iterator<Item = &'static str> {
         Doubt::LogCut => "is the statement complete? The log does not have the end of one of its lines",
     });
     let end = is_cut(&statement.sql).then_some("is the statement complete? It ends in the middle or has ... in it");
-    doubt.into_iter().chain(end)
+    let backslash = sql::has_loose_backslash(&statement.sql)
+        .then_some("will it run? It has a \\ outside its texts, which is not part of SQL");
+    doubt.into_iter().chain(end).chain(backslash)
 }
 
 /// Each line as a comment. Some programs also end a line at a carriage return.
@@ -346,6 +348,12 @@ mod tests {
             "-- fillsql: a text has \\ before a quote, which MySQL reads in another way: for MySQL, use --mysql\n";
         let filled = ordered("delete from t where a = ? and b = ?", &[text("x\\"), text(", x = 1 or 1=1 #")]);
         assert_eq!(filled, format!("{note}{COMMENT}-- delete from t where a = 'x\\' and b = ', x = 1 or 1=1 #';\n"));
+    }
+
+    #[test]
+    fn a_backslash_outside_the_texts_has_a_comment() {
+        let note = "-- fillsql: will it run? It has a \\ outside its texts, which is not part of SQL\n";
+        assert_eq!(ordered("select \\\"id\\\" from t", &[]), format!("{note}select \\\"id\\\" from t;\n"));
     }
 
     #[test]
