@@ -172,7 +172,7 @@ impl Parameter {
     }
 }
 
-fn bytes_of(digits: &str) -> Option<Vec<u8>> {
+pub fn bytes_of(digits: &str) -> Option<Vec<u8>> {
     let is_bytes = digits.len() % 2 == 0 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
     is_bytes.then(|| {
         let pairs = (0..digits.len()).step_by(2);

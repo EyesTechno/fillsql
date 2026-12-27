@@ -219,6 +219,68 @@ fn rails_with_sql_server_and_oracle() {
 }
 
 #[test]
+fn nhibernate() {
+    check(
+        r#"NHibernate: SELECT u.Id FROM Users u WHERE u.Name=@p0 and u.Age>@p1;@p0 = 'O'Brien, @p1 = 'x'' [Type: String (4000:0:0)], @p1 = 42 [Type: Int32 (0:0:0)]
+NHibernate: SELECT u.Id FROM Users u WHERE u.DeletedAt IS NULL
+NHibernate: INSERT INTO Users (Id, Price, Active, Born) VALUES (@p0, @p1, @p2, @p3); select SCOPE_IDENTITY();@p0 = 572b5502-18cb-40b3-bb96-63be343817c8 [Type: Guid (0:0:0)], @p1 = NULL [Type: Decimal (0:0:0)], @p2 = True [Type: Boolean (0:0:0)], @p3 = 2015-09-23T00:00:00.0000000 [Type: DateTime (0:0:0)]
+2020-03-26 15:59:02,965 [22] DEBUG NHibernate.SQL [(null)] - UPDATE [R] SET [A] = @p0 WHERE [V] = @p1;@p0 = 2 [Type: Int32 (0:0:0)], @p1 = 0x00459B1A [Type: Binary (8000:0:0)]
+2020-03-26 15:59:02,970 [22] DEBUG NHibernate.Transaction.AdoTransaction - Enlist Command
+"#,
+        "\
+SELECT u.Id FROM Users u WHERE u.Name='O''Brien, @p1 = ''x''' and u.Age>42;
+SELECT u.Id FROM Users u WHERE u.DeletedAt IS NULL;
+INSERT INTO Users (Id, Price, Active, Born) VALUES ('572b5502-18cb-40b3-bb96-63be343817c8', NULL, 1, '2015-09-23T00:00:00.0000000'); select SCOPE_IDENTITY();
+UPDATE [R] SET [A] = 2 WHERE [V] = 0x00459B1A;
+",
+    );
+}
+
+#[test]
+fn nhibernate_with_the_statement_in_several_lines() {
+    check(
+        "\
+NHibernate:
+    update
+        \"Product\"
+    set
+        Active=:p0
+    where
+        Name=:p1;
+    :p0 = True [Type: Boolean (0:0:0)], :p1 = 'one
+two' [Type: String (0:0:0)]
+info: NHibernate.SQL[0]
+      Batch commands:
+      command 0:INSERT INTO `t` (`a`) VALUES (?p0);?p0 = 'x' [Type: String (36:0:0)]
+      command 1:INSERT INTO `t` (`a`) VALUES (?p0);?p0 = NULL [Type: String (36:0:0)]
+",
+        "\
+update
+        \"Product\"
+    set
+        Active=TRUE
+    where
+        Name='one
+two';
+INSERT INTO `t` (`a`) VALUES ('x');
+INSERT INTO `t` (`a`) VALUES (NULL);
+",
+    );
+}
+
+#[test]
+fn nhibernate_without_all_the_values() {
+    check(
+        "NHibernate: SELECT a FROM t WHERE b=@p0 and c=@p1;@p0 = System.Byte[] [Type: Binary (0:0:0)], @p1 = 1,5 [Typ\n",
+        "-- fillsql: the log does not show 2 of the values\nSELECT a FROM t WHERE b=@p0 and c=@p1;\n",
+    );
+    check(
+        "NHibernate: SELECT a FROM t WHERE b=@p0\n",
+        "-- fillsql: the log does not show 1 of the values\nSELECT a FROM t WHERE b=@p0;\n",
+    );
+}
+
+#[test]
 fn typeorm_and_drizzle() {
     check(
         "\

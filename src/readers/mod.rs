@@ -17,6 +17,7 @@ mod logfmt;
 mod marked;
 mod monolog;
 mod mybatis;
+mod nhibernate;
 mod p6spy;
 mod params;
 mod postgres;
@@ -75,6 +76,7 @@ impl Readers {
             Box::<knex::Knex>::default(),
             Box::<logfmt::Logfmt>::default(),
             Box::<efcore::EfCore>::default(),
+            Box::new(Marked::new(&nhibernate::NHIBERNATE)),
             Box::<postgres::Postgres>::default(),
         ];
         Readers { readers, waiting: Waiting::default() }

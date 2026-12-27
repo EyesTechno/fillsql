@@ -11,8 +11,9 @@ It finds the statements with ?, $1, :name or @p0 and the values that the log has
 prints the statements with the values in their place. It never runs them.
 
 It reads the logs of Hibernate, MyBatis, SQLAlchemy, Rails, TypeORM, Drizzle, Prisma,
-Sequelize, Knex, Entity Framework Core, Doctrine, Laravel, Django, GORM, pgx, sqlx, jOOQ, P6Spy,
-datasource-proxy and PostgreSQL, without being told which one, also inside JSON or syslog.
+Sequelize, Knex, Entity Framework Core, NHibernate, Doctrine, Laravel, Django, GORM, pgx, sqlx,
+jOOQ, P6Spy, datasource-proxy and PostgreSQL, without being told which one, also inside JSON or
+syslog.
 
 Options:
   --mysql        write \\ in texts as \\\\, as MySQL and MariaDB need. Without it, only statements

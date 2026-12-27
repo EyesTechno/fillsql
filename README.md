@@ -63,6 +63,7 @@ You do not have to say which one it is, and one log can have several.
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
+| NHibernate | `NHibernate: SELECT ... @p0;@p0 = 42 [Type: Int32 (0:0:0)]`, and the same after the name of its logger, `NHibernate.SQL` |
 | Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
 | Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener, also with names (`{"bindings":[42],"time":2.8}` or `{"sql":...,"bindings":...}`), and the errors, `(Connection: mysql, SQL: select ...)` |
 | pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |

@@ -187,6 +187,11 @@ fn skip_separators(text: &str) -> &str {
     text.trim_start_matches([' ', ':', '-', ']', '|', '\t', '>'])
 }
 
+/// `select 1` in ` [(null)] - select 1`, which follows the name of a logger.
+pub fn without_groups(text: &str) -> &str {
+    split_groups(text).1
+}
+
 /// Takes `[thread]` or `(thread)` from the start, but not the `(` of `(select ...)`.
 fn split_groups(text: &str) -> (Vec<&str>, &str) {
     let mut names = Vec::new();

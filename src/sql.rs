@@ -359,9 +359,9 @@ fn numbered_place<'a>(rest: &str, mark: &str, first: usize) -> Option<(usize, Pi
     Some((mark.len() + length, Piece::Number(number.checked_sub(first)?)))
 }
 
-/// `:name` or `@name`, if the log has a value with that name.
+/// `:name`, `@name` or, with the driver of MySQL for .NET, `?name`, if the log has a value with that name.
 fn named_place<'a>(rest: &'a str, is_known: &dyn Fn(&str) -> bool) -> Option<(usize, Piece<'a>)> {
-    let name = rest.strip_prefix([':', '@'])?;
+    let name = rest.strip_prefix([':', '@', '?'])?;
     let name = &name[..word_length(name)];
     is_known(name).then_some((name.len() + 1, Piece::Name(name)))
 }
