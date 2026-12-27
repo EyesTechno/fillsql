@@ -84,6 +84,15 @@ fn hibernate_prints_the_statement_twice_with_show_sql() {
 }
 
 #[test]
+fn hibernate_with_the_time_that_each_statement_took() {
+    check(
+        "Hibernate: select a from t where b in (1)\nselect a from t where b in (1) (52000 ns)\nCOMMIT (0 ns)\n\
+         Hibernate: select c\n    from t (1.5 ms)\n",
+        "select a from t where b in (1);\nselect c\n    from t;\n",
+    );
+}
+
+#[test]
 fn hibernate_batch_with_one_statement_and_several_rows() {
     check(
         "\
