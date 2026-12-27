@@ -204,7 +204,7 @@ cd page
 npm start
 ```
 
-`src/entries/` takes the entries out of JSON, CSV and syslog, `src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places, `src/fill.rs` writes the values and `src/change.rs` looks for changes that are not complete. If it reads a log wrongly, open an issue with the lines, after changing the private values.
+If it reads a log wrongly, open an issue with the lines, after changing the private values. [CONTRIBUTING.md](CONTRIBUTING.md) says where each thing is and how to add a kind of log.
 
 ## Licence
 
