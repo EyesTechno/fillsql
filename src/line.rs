@@ -49,10 +49,12 @@ impl Line {
         let clean = without_colours(content);
         // Windows programs can write a byte order mark, which nobody sees.
         let text = without_collector(without_service(clean.trim_start_matches('\u{feff}')));
-        let is_full = USUAL_LIMITS
-            .iter()
-            .any(|limit| [content.len(), text.len()].iter().any(|length| (limit - 1..=*limit).contains(length)));
+        let is_full = [content.len(), text.len()].into_iter().any(Line::is_usual_limit);
         Line { text: text.to_string(), has_end: raw.ends_with('\n'), is_full }
+    }
+
+    pub fn is_usual_limit(length: usize) -> bool {
+        USUAL_LIMITS.iter().any(|limit| (limit - 1..=*limit).contains(&length))
     }
 
     /// Does this line begin a new entry of the log, or go on with the one before?
