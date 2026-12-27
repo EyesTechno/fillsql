@@ -1,0 +1,85 @@
+use super::Reader;
+use crate::change::needs_more;
+use crate::line::Line;
+use crate::sql::{is_piece_of_sql, looks_like_sql};
+use crate::value::{Doubt, Statement};
+
+/// How a log writes its statements: each one after a mark, in one line or in several.
+pub struct Format {
+    /// What follows the mark, which is not always a statement: `(0.1ms)  COMMIT`.
+    pub after_mark: fn(&str) -> Option<&str>,
+    /// The statement, if this has all of it and what the log writes after it.
+    pub whole: fn(&str) -> Option<Statement>,
+    /// The statement, when the log has another thing before anything that ends it.
+    pub without_end: fn(&str) -> Statement,
+    /// Does the log always write something after a statement? Then every line before it is part of the statement.
+    pub has_end_mark: bool,
+}
+
+/// Reads the logs that have a [`Format`].
+pub struct Marked {
+    format: &'static Format,
+    sql: Option<String>,
+    doubt: Option<Doubt>,
+}
+
+impl Marked {
+    pub fn new(format: &'static Format) -> Marked {
+        Marked { format, sql: None, doubt: None }
+    }
+
+    /// Returns the statement if its end is here. If not, the next line can have more of it.
+    fn go_on(&mut self, sql: String) -> Option<Statement> {
+        let Some(statement) = (self.format.whole)(&sql) else {
+            self.sql = Some(sql);
+            return None;
+        };
+        Some(self.with_doubt(statement))
+    }
+
+    fn with_doubt(&mut self, statement: Statement) -> Statement {
+        let doubt = self.doubt.take().or(statement.doubt);
+        statement.with_doubt(doubt)
+    }
+
+    fn is_next_line(&self, sql: &str, line: &Line) -> bool {
+        let is_expected = self.format.has_end_mark && !line.text.trim().is_empty();
+        !line.starts_entry() && (is_expected || is_piece_of_sql(&line.text) || needs_more(sql))
+    }
+}
+
+impl Reader for Marked {
+    fn read(&mut self, line: &Line) -> Vec<Statement> {
+        if let Some(sql) = (self.format.after_mark)(&line.text) {
+            let finished = self.finish();
+            let statement = looks_like_sql(sql).then(|| self.go_on(sql.to_string())).flatten();
+            return finished.into_iter().chain(statement).collect();
+        }
+        match self.sql.take() {
+            Some(sql) if self.is_next_line(&sql, line) => {
+                self.go_on(format!("{sql}\n{}", line.text)).into_iter().collect()
+            }
+            sql => {
+                self.sql = sql;
+                self.finish()
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Vec<Statement> {
+        let statement = self.sql.take().map(|sql| (self.format.without_end)(&sql));
+        let statement = statement.map(|statement| self.with_doubt(statement));
+        self.doubt = None;
+        statement.into_iter().collect()
+    }
+
+    fn is_in_statement(&self) -> bool {
+        self.sql.is_some()
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        if self.sql.is_some() {
+            self.doubt.get_or_insert(doubt);
+        }
+    }
+}

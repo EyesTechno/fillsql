@@ -21,6 +21,8 @@ pub struct Postgres {
 struct Executed {
     process: String,
     sql: String,
+    /// A `statement:` has its values in it, and `execute` has them in another line.
+    is_in_place: bool,
     doubt: Option<Doubt>,
 }
 
@@ -48,8 +50,9 @@ impl Reader for Postgres {
         };
         let process = process_of(line, LOG);
         let finished = self.take(&process);
-        if let Some(sql) = executed_sql(message) {
-            self.waiting.push(Executed { process, sql: sql.to_string(), doubt: None });
+        if let Some((action, sql)) = executed_sql(message) {
+            let is_in_place = action == "statement";
+            self.waiting.push(Executed { process, sql: sql.to_string(), is_in_place, doubt: None });
             self.is_in_statement = true;
         }
         finished.map(Executed::without_values).into_iter().collect()
@@ -73,7 +76,9 @@ impl Reader for Postgres {
 
 impl Executed {
     fn without_values(self) -> Statement {
-        Statement::without_values(&self.sql).with_doubt(self.doubt)
+        let statement =
+            if self.is_in_place { Statement::in_place(&self.sql) } else { Statement::without_values(&self.sql) };
+        statement.with_doubt(self.doubt)
     }
 }
 
@@ -116,21 +121,19 @@ fn without_tab(text: &str) -> &str {
     text.strip_prefix('\t').unwrap_or(text)
 }
 
-/// `execute S_1/C_2: SELECT ...` or `statement: SELECT ...`, and before it there can be `duration: 0.030 ms`. The same
-/// statement also has a `parse` and a `bind`.
-fn executed_sql(message: &str) -> Option<&str> {
+/// The two parts of `execute S_1/C_2: SELECT ...` or `statement: SELECT ...`. Before them there can be
+/// `duration: 0.030 ms`. The same statement also has a `parse` and a `bind`.
+fn executed_sql(message: &str) -> Option<(&str, &str)> {
     let message = message.trim_start();
-    let action = match message.strip_prefix("duration:") {
+    let message = match message.strip_prefix("duration:") {
         Some(duration) => duration.split_once(" ms ")?.1.trim_start(),
         None => message,
     };
-    let sql = match action.strip_prefix("statement:") {
-        Some(sql) => sql,
-        None => action.strip_prefix("execute ")?.split_once(':')?.1,
-    };
+    let (action, sql) = message.split_once(':')?;
     let sql = sql.trim_start();
+    let is_executed = action == "statement" || action.starts_with("execute ");
     // The statement can start in the next line.
-    (sql.is_empty() || looks_like_sql(sql)).then_some(sql)
+    (is_executed && (sql.is_empty() || looks_like_sql(sql))).then_some((action, sql))
 }
 
 /// `$1 = 'it''s', $2 = NULL`
