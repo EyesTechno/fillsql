@@ -206,6 +206,19 @@ fn rails_with_colours() {
 }
 
 #[test]
+fn rails_with_sql_server_and_oracle() {
+    let sql_server = "EXEC sp_executesql N'INSERT INTO [users] ([name], [age]) VALUES (@0, @1)', \
+                      N'@0 nvarchar(4000), @1 int', @0 = N'O''Brien', @1 = 5";
+    for values in ["  [[\"name\", nil], [\"age\", nil]]", "  [[\"name\", \"O'Brien\"], [\"age\", 5]]", ""] {
+        check(&format!("  User Create (0.9ms)  {sql_server}{values}\n"), &format!("{sql_server};\n"));
+    }
+    check(
+        "  User Load (2.3ms)  SELECT * FROM \"T\" WHERE \"ID\" = :a1 AND ROWNUM <= :a2  [[\"id\", 7], [\"LIMIT\", 1]]\n",
+        "SELECT * FROM \"T\" WHERE \"ID\" = 7 AND ROWNUM <= 1;\n",
+    );
+}
+
+#[test]
 fn typeorm_and_drizzle() {
     check(
         "\
