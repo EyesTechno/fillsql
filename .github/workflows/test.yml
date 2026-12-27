@@ -32,3 +32,34 @@ jobs:
           persist-credentials: false
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- --deny warnings
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- --deny warnings
+
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, projects: --project=desktop --project=narrow }
+          - { browser: firefox, projects: --project=firefox }
+          - { browser: webkit, projects: --project=webkit }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: page
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: ./build.sh
+      - run: cargo build --locked --release
+      - name: Check that the page gives the same as the program
+        run: node e2e/compare.js ../target/release/fillsql ../tests ../README.md
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test ${{ matrix.projects }}

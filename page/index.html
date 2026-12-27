@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src data:; form-action 'none'; base-uri 'none'"
+    />
+    <title>Get the SQL out of a log, with its values</title>
+    <meta
+      name="description"
+      content="Paste the log of your application and get its SQL with the values in place of ?, $1 and @p0, ready to run. Nothing leaves your browser."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23173f3a'/%3E%3Cpath d='M10 12a6 5 0 1 1 8 5q-2 1-2 4' fill='none' stroke='%23fff' stroke-width='4'/%3E%3Ccircle cx='16' cy='26' r='2.5' fill='%2356d6b0'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Get the SQL out of a log, with its values</h1>
+      <p id="lead">
+        Paste what your application logs. You get each statement with the values in place of <code>?</code>,
+        <code>$1</code> or <code>@p0</code>, ready to run.
+      </p>
+      <p id="privacy">
+        <strong>Your log stays in this browser.</strong> The page sends it nowhere and does not keep it.
+      </p>
+      <noscript><p>This page needs JavaScript to read the log in your browser.</p></noscript>
+      <label id="settings">
+        Database
+        <select id="database" autocomplete="off">
+          <option value="other" selected>PostgreSQL or another</option>
+          <option value="mysql">MySQL or MariaDB</option>
+        </select>
+      </label>
+      <div id="panes">
+        <section>
+          <div class="bar">
+            <h2><label for="source">Your log</label></h2>
+            <button type="button" id="clear">Clear</button>
+          </div>
+          <textarea id="source" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        </section>
+        <section>
+          <div class="bar">
+            <h2 id="result-title">SQL</h2>
+            <p id="status" role="status"></p>
+            <button type="button" id="copy" disabled>Copy</button>
+          </div>
+          <pre id="result" role="region" aria-labelledby="result-title" tabindex="0"></pre>
+        </section>
+      </div>
+      <footer>
+        <p>
+          It reads the logs of
+          <a href="https://github.com/EyesTechno/fillsql#which-logs-it-reads"
+            >Hibernate, Rails, Prisma, Entity Framework, Django, PostgreSQL and more</a
+          >, and finds out by itself which one it is. When something is not sure,
+          <a href="https://github.com/EyesTechno/fillsql#when-it-is-not-sure-it-says-so">a comment says it</a>. The same
+          program works <a href="https://github.com/EyesTechno/fillsql">in the terminal</a>, while your application runs.
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

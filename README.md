@@ -20,6 +20,8 @@ $ fillsql app.log
 select * from users where name='O''Brien' and born<'1990-05-24' limit 10;
 ```
 
+**[Try it in your browser](https://eyestechno.github.io/fillsql/)**: paste your log and copy the statements. The log does not leave your computer.
+
 It works while the application runs too: `npm run dev | fillsql`. It only reads and prints: it never connects to a database.
 
 ## Install
@@ -164,6 +166,14 @@ If you only need PostgreSQL logs, [pgBadger](https://github.com/darold/pgbadger)
 
 ```bash
 cargo test
+```
+
+The page is in `page/`, with the same program compiled to WebAssembly. It needs `rustup target add wasm32-unknown-unknown`:
+
+```bash
+page/build.sh
+cd page
+npm start
 ```
 
 `src/entries/` takes the entries out of JSON, CSV and syslog, `src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places, `src/fill.rs` writes the values and `src/change.rs` looks for changes that are not complete. If it reads a log wrongly, open an issue with the lines, after changing the private values.
