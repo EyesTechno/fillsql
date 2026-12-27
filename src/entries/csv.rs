@@ -13,6 +13,8 @@ const PROCESS: usize = 3;
 const SEVERITY: usize = 11;
 const MESSAGE: usize = 13;
 const DETAIL: usize = 14;
+const CONTEXT: usize = 18;
+const STATEMENT: usize = 19;
 
 impl Csv {
     /// Returns the lines of an entry when it has all of it, and any other line as it is.
@@ -62,6 +64,8 @@ fn entry_lines(text: &str) -> Option<Vec<String>> {
         severity,
         message: column(MESSAGE)?,
         detail: column(DETAIL).unwrap_or_default(),
+        context: column(CONTEXT).unwrap_or_default(),
+        statement: column(STATEMENT).unwrap_or_default(),
     };
     is_severity.then(|| entry.lines())
 }

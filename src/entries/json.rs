@@ -85,6 +85,8 @@ fn server_lines(pairs: &Pairs) -> Option<Vec<String>> {
         severity: text_of(pairs, &["error_severity"])?,
         message: text_of(pairs, &["message"])?,
         detail: text_of(pairs, &["detail"]).unwrap_or_default(),
+        context: text_of(pairs, &["context"]).unwrap_or_default(),
+        statement: text_of(pairs, &["statement", "query"]).unwrap_or_default(),
     };
     Some(entry.lines())
 }
