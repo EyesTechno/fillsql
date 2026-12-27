@@ -65,6 +65,25 @@ fn a_value_never_goes_into_a_text_with_an_escaped_quote() {
 }
 
 #[test]
+fn a_value_that_the_log_only_describes() {
+    let logger = "18:36:00.992 TRACE [main] o.h.orm.jdbc.bind : binding parameter";
+    let hibernate = |binding: &str| {
+        format!("18:36:00.991 DEBUG [main] org.hibernate.SQL : delete from t where a=?\n{logger} {binding}\n")
+    };
+    let missing = "-- fillsql: the log does not show 1 of the values\n";
+    for binding in [
+        "[1] as [OTHER] - [com.shop.Order$Item@4233641c]",
+        "(1:JSON) <- [[com.shop.Item@4233641c, com.shop.Item@3b39b1d1]]",
+        "(1:TINYINT) <- [ACTIVE]",
+        "(1:ARRAY) <- [[1, 2]]",
+    ] {
+        check_comment(&hibernate(binding), missing, "delete from t where a=?");
+    }
+    let rails = "  Item Delete (0.3ms)  DELETE FROM t WHERE a = $1  [[\"a\", {\"b\"=>1}]]\n";
+    check_comment(rails, missing, "DELETE FROM t WHERE a = ?");
+}
+
+#[test]
 fn half_of_a_where() {
     let start = "10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t WHERE a = ?\n10:00 INFO something else\n";
     let values = "10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)\n";
