@@ -7,7 +7,7 @@ use crate::value::{Doubt, Statement, Values};
 /// statement twice, the second time with its values.
 pub const P6SPY: Format = Format {
     after_mark: after_columns,
-    whole: |text| second_copy(text, '|'),
+    whole: |text| second_copy(text, '|').into_iter().collect(),
     without_end: without_copy,
     has_end_mark: true,
 };
@@ -20,7 +20,7 @@ pub const P6SPY: Format = Format {
 /// ```
 pub const P6SPY_LINES: Format = Format {
     after_mark: after_header,
-    whole: |text| second_copy(text.strip_suffix(';')?, '\n'),
+    whole: |text| text.strip_suffix(';').and_then(|text| second_copy(text, '\n')).into_iter().collect(),
     without_end: |text| second_copy(text.trim_end(), '\n').unwrap_or_else(|| without_copy(text)),
     has_end_mark: true,
 };

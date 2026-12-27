@@ -3,7 +3,7 @@ use crate::value::Statement;
 
 /// `[0.269ms] [rows:1] SELECT * FROM users WHERE id = 42`: the values are already in the statement, unless its logger
 /// has `ParameterizedQueries`.
-pub const GORM: Format = Format { after_mark, whole: |_| None, without_end, has_end_mark: false };
+pub const GORM: Format = Format { after_mark, whole: |_| Vec::new(), without_end, has_end_mark: false };
 
 fn after_mark(text: &str) -> Option<&str> {
     let (time, rest) = text.split_once("[rows:")?;

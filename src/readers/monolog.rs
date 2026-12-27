@@ -9,7 +9,12 @@ use crate::value::{Statement, Value, Values};
 /// [2024-01-27 09:12:50] doctrine.DEBUG: Executing statement: SELECT ... (parameters: ...) {"sql":"...","params":{"1":42}} []
 /// [2024-01-27 09:12:50] local.INFO: select * from `users` where `id` = ? [42]
 /// ```
-pub const MONOLOG: Format = Format { after_mark, whole, without_end: Statement::without_values, has_end_mark: false };
+pub const MONOLOG: Format = Format {
+    after_mark,
+    whole: |text| whole(text).into_iter().collect(),
+    without_end: Statement::without_values,
+    has_end_mark: false,
+};
 
 const LEVELS: &[&str] = &[".DEBUG: ", ".INFO: ", ".NOTICE: ", ".WARNING: ", ".ERROR: ", ".CRITICAL: "];
 const DOCTRINE_ACTIONS: &[&str] = &["Executing statement: ", "Executing query: "];

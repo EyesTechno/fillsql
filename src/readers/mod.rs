@@ -3,6 +3,7 @@
 use crate::line::Line;
 use crate::value::{Doubt, Statement};
 
+mod datasource_proxy;
 mod django;
 mod doctrine;
 mod efcore;
@@ -55,6 +56,7 @@ impl Readers {
             Box::new(Marked::new(&gorm::GORM)),
             Box::new(Marked::new(&monolog::MONOLOG)),
             Box::new(Marked::new(&doctrine::DOCTRINE_ERROR)),
+            Box::new(Marked::new(&datasource_proxy::DATASOURCE_PROXY)),
             Box::new(Marked::new(&p6spy::P6SPY)),
             Box::new(Marked::new(&p6spy::P6SPY_LINES)),
             Box::<jooq::Jooq>::default(),

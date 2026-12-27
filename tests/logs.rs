@@ -538,6 +538,62 @@ fn sqlx() {
 }
 
 #[test]
+fn datasource_proxy() {
+    check(
+        "\
+12:00:00 DEBUG SLF4JQueryLoggingListener - Name:, Connection:3, Time:1, Success:True, Type:Prepared, Batch:False, QuerySize:1, BatchSize:0, Query:[\"select a from t where b = ? and c = ? and d = ?\"], Params:[(it's,42,NULL(BIGINT))]
+\tTime:1, Success:True, Type:Prepared, Batch:True, QuerySize:1, BatchSize:2, Query:[\"
+    insert
+    into
+        t
+        (a, b)
+    values
+        (?, ?)\"], Params:[(1,x),(2,true)]
+Query:[\"select count(*) from t\"], Params:[()]
+Query:[\"update t set a = ? where b = ?\"]
+Params:[(one, two,3)]
+Query:[\"select ?\"]
+Params:[([B@70d21742)]
+",
+        "\
+select a from t where b = 'it''s' and c = 42 and d = NULL;
+insert
+    into
+        t
+        (a, b)
+    values
+        (1, 'x');
+insert
+    into
+        t
+        (a, b)
+    values
+        (2, TRUE);
+select count(*) from t;
+-- fillsql: not filled, because it has 2 places and the log has 3 values
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- update t set a = ? where b = ?;
+-- fillsql: the log does not show 1 of the values
+select ?;
+",
+    );
+}
+
+#[test]
+fn datasource_proxy_without_its_end() {
+    check(
+        "Query:[\"delete from t\nwhere a = ?\n12:00:00 INFO other\n",
+        "\
+-- fillsql: is the statement complete? The log has other lines in the middle of it
+-- fillsql: the log has no values for this statement, which needs 1
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- delete from t
+-- where a = ?;
+",
+    );
+}
+
+#[test]
 fn p6spy() {
     check(
         "\
