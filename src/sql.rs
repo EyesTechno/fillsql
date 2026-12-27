@@ -106,7 +106,13 @@ pub fn continues_after_gap(sql: &str, line: &str) -> bool {
 /// Is this line part of the statement of the line before it?
 pub fn continues_sql(line: &str) -> bool {
     let is_indented = line.starts_with([' ', '\t']) && !line.trim().is_empty();
-    is_indented || line.starts_with(['(', ')', ',']) || starts_with_word(line, INNER_WORDS) || looks_like_sql(line)
+    is_indented || is_piece_of_sql(line)
+}
+
+/// Does this line look like SQL by itself, wherever it is?
+pub fn is_piece_of_sql(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with(['(', ')', ',']) || line.starts_with("-- ") || starts_with_inner_word(line) || looks_like_sql(line)
 }
 
 pub fn starts_with_inner_word(text: &str) -> bool {
@@ -244,7 +250,7 @@ fn is_json_operator(rest: &str) -> bool {
 }
 
 /// The length of a text, a quoted name or a comment, if one starts here.
-fn quoted_length(rest: &str) -> Option<usize> {
+pub fn quoted_length(rest: &str) -> Option<usize> {
     let until = |start: usize, end: &str| rest[start..].find(end).map_or(rest.len(), |at| start + at + end.len());
     match rest.as_bytes()[0] {
         // A doubled quote inside looks like the end of one text and the start of another, which is the same here.
@@ -276,7 +282,7 @@ fn plain_length(rest: &str) -> usize {
     word_length(rest).max(first_length)
 }
 
-fn word_length(text: &str) -> usize {
+pub fn word_length(text: &str) -> usize {
     text.find(|letter: char| !letter.is_alphanumeric() && letter != '_').unwrap_or(text.len())
 }
 

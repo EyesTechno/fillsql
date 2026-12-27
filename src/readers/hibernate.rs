@@ -1,7 +1,7 @@
 use super::Reader;
 use crate::line::Line;
 use crate::sql::{self, continues_sql, looks_like_sql};
-use crate::value::{is_number, Statement, Value, Values};
+use crate::value::{is_number, Doubt, Statement, Value, Values};
 
 /// ```text
 /// DEBUG [main] org.hibernate.SQL : select * from users where id = ?
@@ -27,6 +27,9 @@ struct Open {
     sql: String,
     values: Vec<Value>,
     has_run: bool,
+    /// The thread of its first value.
+    binder: Option<String>,
+    doubt: Option<Doubt>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -79,6 +82,16 @@ impl Reader for Hibernate {
         let ended = self.end_statement();
         ended.into_iter().chain(self.open.drain(..).filter_map(Open::finished)).collect()
     }
+
+    fn is_in_statement(&self) -> bool {
+        self.is_in_statement
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        for open in &mut self.open {
+            open.doubt.get_or_insert(doubt);
+        }
+    }
 }
 
 impl Hibernate {
@@ -86,7 +99,18 @@ impl Hibernate {
     fn open_statement(&mut self, thread: String, source: Source, sql: &str) -> Option<Statement> {
         let before = self.open.iter().position(|open| open.thread == thread && open.source == source);
         let finished = before.and_then(|at| self.open.remove(at).finished());
-        self.open.push(Open { thread, source, sql: sql.trim().to_string(), values: Vec::new(), has_run: false });
+        // Without the names of the threads, the values that come now can be those of the statement before.
+        let has_no_values = |before: &Statement| before.values == Values::Ordered(Vec::new());
+        let is_mixed = thread.is_empty() && finished.as_ref().is_some_and(has_no_values);
+        self.open.push(Open {
+            thread,
+            source,
+            sql: sql.trim().to_string(),
+            values: Vec::new(),
+            has_run: false,
+            binder: None,
+            doubt: is_mixed.then_some(Doubt::Mixed),
+        });
         self.is_in_statement = true;
         finished
     }
@@ -132,7 +156,7 @@ impl Hibernate {
         let is_own = |open: &Open| open.source == Source::Logger && open.thread == thread;
         let own = self.open.iter().rposition(is_own);
         let at = own.or_else(|| self.open.iter().rposition(|open| open.source == Source::Console))?;
-        self.open[at].bind(binding)
+        self.open[at].bind(thread, binding)
     }
 }
 
@@ -142,8 +166,11 @@ impl Open {
     }
 
     /// Returns the statement when it has its last value. A batch then starts again with the first one.
-    fn bind(&mut self, binding: Binding) -> Option<Statement> {
+    fn bind(&mut self, thread: String, binding: Binding) -> Option<Statement> {
         let places = self.places();
+        if *self.binder.get_or_insert_with(|| thread.clone()) != thread {
+            self.doubt.get_or_insert(Doubt::Mixed);
+        }
         if self.has_run && binding.position == 0 {
             self.values.clear();
             self.has_run = false;
@@ -157,11 +184,16 @@ impl Open {
     }
 
     fn statement(&self, places: usize) -> Statement {
+        if self.values.is_empty() {
+            // Without values, it does not matter whose they are.
+            let doubt = self.doubt.filter(|doubt| *doubt != Doubt::Mixed);
+            return Statement::without_values(&self.sql).with_doubt(doubt);
+        }
         let mut values = self.values.clone();
-        if !values.is_empty() && values.len() < places {
+        if values.len() < places {
             values.resize(places, Value::Missing);
         }
-        Statement::new(&self.sql, Values::Ordered(values))
+        Statement::new(&self.sql, Values::Ordered(values)).with_doubt(self.doubt)
     }
 
     fn finished(self) -> Option<Statement> {

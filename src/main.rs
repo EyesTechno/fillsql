@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
+mod change;
 mod fill;
 mod line;
 mod literal;
