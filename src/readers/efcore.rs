@@ -1,6 +1,7 @@
 use super::Reader;
+use crate::change::goes_on_with;
 use crate::line::Line;
-use crate::sql::{continues_after_gap, without_first_comments};
+use crate::sql::{continues_after_gap, without_first_comments, word_length};
 use crate::value::{is_number, Doubt, Statement, Value, Values};
 
 /// The values come first, and the statement is in the lines after them:
@@ -65,6 +66,10 @@ const OTHER_MESSAGES: &[&str] = &[
     "An exception occurred ",
 ];
 
+/// How a line of a migration can start, because Entity Framework sends several statements together. It writes them in
+/// capitals, and a sentence does not.
+const SCRIPT_WORDS: &[&str] = &["IF", "BEGIN", "GO", "PRAGMA", "PRINT", "DO", "LOCK", "COMMENT"];
+
 /// Entity Framework writes `?` in place of the values, unless EnableSensitiveDataLogging is on.
 const HIDDEN: &str = "?";
 
@@ -120,7 +125,11 @@ impl Command {
         self.has_gap = text.trim().is_empty();
         if !self.has_gap {
             let margin = *self.margin.get_or_insert(margin_of(text));
-            self.sql.push_str(&text[margin..]);
+            let text = &text[margin..];
+            if is_foreign(&self.sql, text) {
+                self.doubt.get_or_insert(Doubt::Interrupted);
+            }
+            self.sql.push_str(text);
         }
         self.sql.push('\n');
     }
@@ -149,6 +158,12 @@ impl Command {
             ..Statement::new(sql, Values::Named(values.collect())).with_doubt(self.doubt)
         })
     }
+}
+
+/// Is this line of another program that writes in the same log?
+fn is_foreign(sql: &str, line: &str) -> bool {
+    let is_script = SCRIPT_WORDS.contains(&&line[..word_length(line)]);
+    !sql.is_empty() && !is_script && line != LOGGER && !goes_on_with(sql, line)
 }
 
 impl Parameter {

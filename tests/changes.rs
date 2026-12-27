@@ -28,6 +28,28 @@ WHERE a = ?
 }
 
 #[test]
+fn a_line_of_something_else_in_a_statement_of_entity_framework() {
+    let header = "Executed DbCommand (3ms) [Parameters=[@p0='42'], CommandType='Text', CommandTimeout='30']\n";
+    let sql = "DELETE FROM \"Users\"\nWHERE \"Id\" = ";
+    let expected = "DELETE FROM \"Users\"\n-- WHERE \"Id\" = 42\n-- Worker finished 3 jobs";
+    check_comment(&format!("{header}{sql}@p0\nWorker finished 3 jobs\n"), INTERRUPTED, expected);
+    // A log can have the name of the program before the time.
+    let entry = "[Kavita] [2026-03-10 01:04:36.629 +01:00  1] [Fatal] API.Program An error occurred\n";
+    check(&format!("{header}{sql}@p0\n{entry}"), &format!("{sql}42;\n"));
+}
+
+#[test]
+fn a_migration_of_entity_framework_has_several_statements() {
+    let header = "Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']\n";
+    for sql in [
+        "IF OBJECT_ID(N'[a]') IS NULL\nBEGIN\n    CREATE TABLE [a] (\n        [b] int NOT NULL\n    );\nEND;\n",
+        "PRAGMA foreign_keys = 0;\nDROP TABLE \"a\";\nPRAGMA foreign_keys = 1;\n",
+    ] {
+        check(&format!("{header}{sql}"), sql);
+    }
+}
+
+#[test]
 fn half_of_a_where() {
     let start = "10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t WHERE a = ?\n10:00 INFO something else\n";
     let values = "10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)\n";
