@@ -98,6 +98,20 @@ May 17 14:26:16 host postgres[792]: [21-4] 2024-05-09 [792] DETAIL:  parameters:
     );
 }
 
+/// Journald writes its header before each line, and has no number for the lines of an entry.
+#[test]
+fn postgresql_in_journald() {
+    check(
+        "\
+May 17 14:26:16 host postgres[792]: 2024-05-09 05:51:56 UTC [792] LOG:  execute S_1: SELECT \"a\"
+May 17 14:26:16 host postgres[792]: \tFROM t WHERE b = $1
+May 17 14:26:16 host postgres[792]: 2024-05-09 05:51:56 UTC [792] DETAIL:  parameters: $1 = 'it''s, \"x\"'
+May 17 14:26:16 host postgres[793]: 2024-05-09 05:51:56 UTC [793] LOG:  statement: SELECT 1
+",
+        FILLED,
+    );
+}
+
 #[test]
 fn a_part_that_syslog_has_lost() {
     check(

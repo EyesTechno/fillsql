@@ -121,8 +121,10 @@ fn without_service(text: &str) -> &str {
 fn without_collector(text: &str) -> &str {
     if let Some((header, rest)) = text.split_once("]: ") {
         let words: Vec<&str> = header.split_whitespace().collect();
-        // PostgreSQL needs its header, which has the number of the process.
-        let is_program = matches!(words[..], [_, _, _, _, name] if name.contains('[') && !name.starts_with("postgres"));
+        // PostgreSQL needs its header, which has the number of the process, except in the lines that go on with an entry:
+        // the server writes a tab before them.
+        let is_without_need = |name: &str| !name.starts_with("postgres") || rest.starts_with(['\t', ' ']);
+        let is_program = matches!(words[..], [_, _, _, _, name] if name.contains('[') && is_without_need(name));
         if is_program && starts_with_time(text) {
             return rest;
         }

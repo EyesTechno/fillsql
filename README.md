@@ -77,7 +77,7 @@ You do not have to say which one it is, and one log can have several.
 These logs can also be inside another format:
 
 - **JSON:** one object in each line, with the text in `message`, `msg`, `log` and other usual names, as the loggers of Java, Node.js, Python and .NET write it, and Docker. An object with the statement in `sql` or `query`, and the values in `args`, `params`, `parameters` or `bindings`, is read too.
-- **The server of PostgreSQL:** its `csvlog` and `jsonlog`, also inside the JSON of CloudNativePG, and syslog, which cuts the statements in several lines.
+- **The server of PostgreSQL:** its `csvlog` and `jsonlog`, also inside the JSON of CloudNativePG, and syslog and journald, which cut the statements in several lines.
 
 Of the logs that have the values already, you get only the statements, without the rest of the line and with the same comments when something is not sure.
 
