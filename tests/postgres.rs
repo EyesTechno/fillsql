@@ -133,3 +133,41 @@ fn a_statement_that_failed_in_csv_and_json() {
         "SELECT 1 / 0;\n",
     );
 }
+
+#[test]
+fn a_statement_before_the_lines_of_another_program() {
+    check(
+        "\
+2026-02-03 08:22:55.501 UTC [40] STATEMENT:  SELECT a
+	FROM t
+GET /users 500 12ms
+2026-02-03 08:22:55.502 UTC [40] LOG:  execute <unnamed>: SELECT a
+	FROM u WHERE b = $1
+GET /users 200 12ms
+2026-02-03 08:22:55.502 UTC [40] DETAIL:  parameters: $1 = 'x'
+",
+        "SELECT a\nFROM t;\nSELECT a\nFROM u WHERE b = 'x';\n",
+    );
+}
+
+#[test]
+fn a_statement_that_was_pasted_without_its_tabs() {
+    check(
+        "\
+2026-02-03 08:22:55.501 UTC [40] LOG:  statement: SELECT a,
+b
+FROM t
+WHERE c IN (
+1)
+GET /users 200 12ms
+",
+        "\
+-- fillsql: is the statement complete? The log has other lines in the middle of it
+SELECT a,
+b
+FROM t
+WHERE c IN (
+1);
+",
+    );
+}

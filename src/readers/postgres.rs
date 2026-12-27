@@ -1,6 +1,7 @@
 use super::{Reader, LONGEST_TEXT};
+use crate::change::needs_more;
 use crate::line::Line;
-use crate::sql::looks_like_sql;
+use crate::sql::{continues_sql, is_indented, looks_like_sql};
 use crate::value::{Doubt, Statement, Value, Values};
 
 /// The log of the server:
@@ -37,6 +38,8 @@ struct Executed {
     source: Source,
     /// A `statement:` has its values in it, and `execute` has them in another line.
     is_in_place: bool,
+    /// The server writes a tab before each line after the first one, but a log that somebody pasted can lose them.
+    has_tabs: bool,
     /// The values that came before the statement.
     values: Option<Vec<Value>>,
     doubt: Option<Doubt>,
@@ -83,7 +86,11 @@ impl Reader for Postgres {
             return self.read_values(parameters);
         }
         if self.is_in_statement && !line.starts_entry() {
-            return self.go_on(without_tab(&line.text));
+            if self.waiting.last().is_some_and(|newest| newest.goes_on_with(&line.text)) {
+                return self.go_on(&line.text);
+            }
+            self.end_lines();
+            return Vec::new();
         }
         self.is_in_statement = false;
         if let Some(sql) = line.text.trim_start().strip_prefix(PLAN_STATEMENT) {
@@ -149,6 +156,7 @@ impl Postgres {
             sql: sql.to_string(),
             source,
             is_in_place: false,
+            has_tabs: false,
             values: failed.and_then(|failed| failed.values()),
             doubt: None,
             before: before.map(Box::new),
@@ -157,7 +165,16 @@ impl Postgres {
         finished
     }
 
-    fn go_on(&mut self, text: &str) -> Vec<Statement> {
+    /// This line is of another program, or part of the statement without its tab. A tab before says which one.
+    fn end_lines(&mut self) {
+        self.is_in_statement = false;
+        if let Some(newest) = self.waiting.last_mut().filter(|newest| !newest.has_tabs) {
+            newest.doubt.get_or_insert(Doubt::Interrupted);
+        }
+    }
+
+    fn go_on(&mut self, line: &str) -> Vec<Statement> {
+        let text = without_tab(line);
         let Some(newest) = self.waiting.last_mut() else {
             return Vec::new();
         };
@@ -172,6 +189,7 @@ impl Postgres {
                 return Vec::new();
             }
         }
+        newest.has_tabs |= line.starts_with('\t');
         newest.sql.push('\n');
         newest.sql.push_str(text);
         Vec::new()
@@ -231,6 +249,12 @@ impl Postgres {
 }
 
 impl Executed {
+    fn goes_on_with(&self, line: &str) -> bool {
+        let is_sure = line.starts_with('\t') || line.trim().is_empty() || self.source == Source::Plan;
+        let is_sql = continues_sql(line) || needs_more(&self.sql);
+        is_sure || (is_sql && (is_indented(line) || !self.has_tabs))
+    }
+
     fn statement(self) -> Statement {
         let sql = &self.sql;
         let statement = match self.values {
