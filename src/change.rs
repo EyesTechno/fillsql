@@ -1,7 +1,7 @@
 //! Tells if a statement changes data, and looks for signs that it is only a part of what was sent. Half of a
 //! `SELECT` is a nuisance, but half of a `DELETE` can empty a table.
 
-use crate::sql::{quoted_length, word_length};
+use crate::sql::{looks_like_sql, quoted_length, word_length};
 
 /// Words that change something, wherever they are: `WITH old AS (DELETE FROM t ...) SELECT ...`.
 const CHANGE_WORDS: &[&str] = &[
@@ -17,8 +17,9 @@ const BEFORE_STATEMENT: &[&str] = &[";", "(", ")", "explain", "analyze", "verbos
 
 /// A statement cannot end with one of these.
 const UNFINISHED_ENDS: &[&str] = &[
-    ",", "=", "<", "from", "where", "and", "or", "not", "set", "into", "values", "join", "on", "using", "by", "in",
-    "like", "between", "is", "limit",
+    "(", ",", "=", "<", ">", "+", "-", "|", "select", "distinct", "from", "where", "and", "or", "not", "set", "into",
+    "values", "join", "on", "using", "by", "in", "like", "between", "is", "limit", "as", "case", "when", "then",
+    "else",
 ];
 
 #[derive(Debug, PartialEq)]
@@ -58,6 +59,11 @@ pub fn is_cut(sql: &str) -> bool {
 /// Does the statement need another line, whatever that line is?
 pub fn needs_more(sql: &str) -> bool {
     readings(sql).iter().all(|reading| reading.has_open_text || reading.has_unfinished_end())
+}
+
+/// Is the end of the statement inside a parenthesis?
+pub fn has_open_parenthesis(sql: &str) -> bool {
+    readings(sql).iter().all(Tokens::has_open_parenthesis)
 }
 
 /// In MySQL `'it\'s'` is one text, and in other databases the text ends before the `s`. With both readings nobody has
@@ -100,13 +106,19 @@ impl<'a> Tokens<'a> {
     }
 
     fn are_cut(&self) -> bool {
-        let has_open_parenthesis = self.tokens.last().is_some_and(|last| last.text == "(" || last.depth > 0);
         let has_dots = self.tokens.iter().any(|token| token.is_one_of(&["...", "…"]));
-        self.has_open_text || has_open_parenthesis || has_dots || self.has_unfinished_end()
+        self.has_open_text || self.has_open_parenthesis() || has_dots || self.has_unfinished_end()
+    }
+
+    fn has_open_parenthesis(&self) -> bool {
+        self.tokens.last().is_some_and(|last| last.text == "(" || last.depth > 0)
     }
 
     fn has_unfinished_end(&self) -> bool {
-        self.tokens.last().is_some_and(|last| last.is_one_of(UNFINISHED_ENDS)) && !self.ends_with_a_setting()
+        // `FOR UPDATE` can be the end of a statement, but not `UPDATE` alone.
+        let is_only_a_word = self.tokens.len() == 1 && looks_like_sql(self.tokens[0].text);
+        let has_unfinished_word = self.tokens.last().is_some_and(|last| last.is_one_of(UNFINISHED_ENDS));
+        is_only_a_word || (has_unfinished_word && !self.ends_with_a_setting())
     }
 
     /// In `SET NOCOUNT ON` and `PRAGMA foreign_keys = ON`, the last word is a value. In `JOIN t ON` it is not.
@@ -244,10 +256,13 @@ mod tests {
 
     #[test]
     fn a_text_a_comma_or_a_word_can_need_another_line() {
-        for sql in ["UPDATE t SET a = 1,", "DELETE FROM t WHERE", "INSERT INTO t VALUES ('one"] {
+        for sql in
+            ["UPDATE t SET a = 1,", "DELETE FROM t WHERE", "INSERT INTO t VALUES ('one", "SELECT", "UPDATE", "f("]
+        {
             assert!(needs_more(sql), "{sql}");
         }
-        for sql in ["DELETE FROM t", "SELECT ... FROM t", "SELECT a FROM t WHERE b IN (1"] {
+        for sql in ["DELETE FROM t", "SELECT ... FROM t", "SELECT a FROM t WHERE b IN (1", "SELECT a FROM t FOR UPDATE"]
+        {
             assert!(!needs_more(sql), "{sql}");
         }
     }

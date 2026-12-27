@@ -17,7 +17,9 @@ const VALUES_START: &str = " [[";
 
 /// `SELECT 1` in `User Load (0.3ms)  SELECT 1`. It is not always a statement: `(0.1ms)  COMMIT`.
 fn after_mark(text: &str) -> Option<&str> {
-    let (before, sql) = text.split_once(AFTER_TIME)?;
+    // The statement can start in the next line, and an editor can have taken out the spaces at the end of this one.
+    let before_the_end = || text.strip_suffix(AFTER_TIME.trim_end()).map(|before| (before, ""));
+    let (before, sql) = text.split_once(AFTER_TIME).or_else(before_the_end)?;
     let has_time = before.rsplit('(').next().is_some_and(|time| time.trim().parse::<f64>().is_ok());
     has_time.then_some(sql)
 }

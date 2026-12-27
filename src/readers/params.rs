@@ -42,7 +42,7 @@ impl Reader for Params {
             return self.end_with(values).into_iter().collect();
         }
         match &mut self.sql {
-            Some(sql) if (continues_sql(text) || needs_more(sql)) && !line.starts_entry() => {
+            Some(sql) if goes_on_with(sql, text) && !line.starts_entry() => {
                 sql.push('\n');
                 sql.push_str(text);
                 Vec::new()
@@ -53,8 +53,8 @@ impl Reader for Params {
 
     fn finish(&mut self) -> Vec<Statement> {
         let doubt = self.doubt.take();
-        let statement = self.sql.take().map(|sql| Statement::without_values(&sql).with_doubt(doubt));
-        statement.into_iter().collect()
+        let sql = self.sql.take().filter(|sql| !sql.is_empty());
+        sql.map(|sql| Statement::without_values(&sql).with_doubt(doubt)).into_iter().collect()
     }
 
     fn is_in_statement(&self) -> bool {
@@ -86,7 +86,8 @@ impl Params {
             if let Some((sql, values)) = split_at(after, &[" params: "]) {
                 return looks_like_sql(sql).then(|| Statement::new(sql, listed_values(values, sql)));
             }
-            self.sql = Some(after.to_string()).filter(|sql| looks_like_sql(sql));
+            // The statement can start in the next line.
+            self.sql = Some(after.to_string()).filter(|sql| sql.is_empty() || looks_like_sql(sql));
             return None;
         }
         // An object that `console.log` or a logger has printed, in one line or in several.
@@ -106,13 +107,20 @@ impl Params {
 
     fn end_with(&mut self, values: &str) -> Option<Statement> {
         let doubt = self.doubt.take();
-        let sql = self.sql.take()?;
+        let sql = self.sql.take().filter(|sql| !sql.is_empty())?;
         let values = match quoted(values.trim_start()) {
             Some((Node::Text(inside), _)) => listed_values(&inside, &sql),
             _ => listed_values(values, &sql),
         };
         Some(Statement::new(&sql, values).with_doubt(doubt))
     }
+}
+
+fn goes_on_with(sql: &str, line: &str) -> bool {
+    if sql.is_empty() {
+        return looks_like_sql(line);
+    }
+    continues_sql(line) || needs_more(sql)
 }
 
 fn quoted(text: &str) -> Option<(Node, &str)> {
