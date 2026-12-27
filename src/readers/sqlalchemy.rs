@@ -1,7 +1,7 @@
 use super::Reader;
 use crate::line::Line;
 use crate::literal::{self, Node};
-use crate::sql::looks_like_sql;
+use crate::sql::{continues_sql, looks_like_sql};
 use crate::value::{Doubt, Statement, Value, Values};
 
 /// The log of the engine, where a statement can take several lines:
@@ -15,9 +15,10 @@ use crate::value::{Doubt, Statement, Value, Values};
 pub struct SqlAlchemy {
     /// The statement that waits for its values.
     sql: Option<String>,
+    is_error: bool,
     is_in_statement: bool,
     /// A statement whose values had not come when the next one started.
-    without_values: Option<String>,
+    without_values: Option<Statement>,
     doubt: Option<Doubt>,
 }
 
@@ -33,12 +34,13 @@ const CACHE_NOTES: &[&str] =
 impl Reader for SqlAlchemy {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         if let Some((_, sql)) = line.text.split_once(ERROR_SQL) {
-            self.start(sql);
-            self.without_values = None;
+            return self.start(sql, true);
         } else if let Some((_, values)) = line.text.split_once(ERROR_VALUES) {
-            return self.end_with(values.trim_end().trim_end_matches(']'), true);
+            return self.end_with(values.trim_end().trim_end_matches(']'));
         } else if let Some(message) = engine_message(line) {
             return self.read_message(message);
+        } else if self.is_closed_error() {
+            self.is_in_statement = false;
         } else if self.is_in_statement && !line.starts_entry() {
             self.go_on(&line.text);
         } else {
@@ -52,7 +54,8 @@ impl Reader for SqlAlchemy {
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        Vec::new()
+        let last = self.take_without_values();
+        self.take_other_than(last.as_ref()).into_iter().chain(last).collect()
     }
 
     fn is_in_statement(&self) -> bool {
@@ -68,21 +71,57 @@ impl SqlAlchemy {
     fn read_message(&mut self, message: &str) -> Vec<Statement> {
         let after_note = CACHE_NOTES.iter().any(|note| message.starts_with(note)).then(|| message.split_once("] "));
         match after_note.flatten() {
-            Some((_, values)) => self.end_with(values, false),
+            Some((_, values)) => self.end_with(values),
             None if self.sql.is_some() && message.starts_with(['(', '{', '[']) && !looks_like_sql(message) => {
-                self.end_with(message, false)
+                self.end_with(message)
             }
-            None => {
-                self.start(message);
-                Vec::new()
-            }
+            None => self.start(message, false),
         }
     }
 
-    fn start(&mut self, sql: &str) {
-        self.without_values = self.sql.replace(sql.to_string()).filter(|sql| looks_like_sql(sql));
+    /// Returns the statement before the last one, if its values will not come any more.
+    fn start(&mut self, sql: &str, is_error: bool) -> Vec<Statement> {
+        let last = self.take_without_values();
+        let finished = self.take_other_than(last.as_ref());
+        self.without_values = last;
+        self.sql = Some(sql.to_string());
+        self.is_error = is_error;
         self.is_in_statement = true;
         self.doubt = None;
+        finished.into_iter().collect()
+    }
+
+    /// The statement of an error ends with the bracket that closes `[SQL: `.
+    fn is_closed_error(&self) -> bool {
+        let is_closed =
+            |sql: &String| sql.trim_end().ends_with(']') && sql.matches(']').count() > sql.matches('[').count();
+        self.is_error && self.sql.as_ref().is_some_and(is_closed)
+    }
+
+    fn take_sql(&mut self) -> Option<String> {
+        let sql = self.sql.take()?;
+        let sql = if self.is_error { sql.trim_end().trim_end_matches(']') } else { sql.trim_end() };
+        looks_like_sql(sql).then(|| sql.to_string())
+    }
+
+    fn take_without_values(&mut self) -> Option<Statement> {
+        // Without its bracket, the statement of an error can have a part of what the person wrote after it.
+        if self.is_error && !self.is_closed_error() {
+            self.sql = None;
+        }
+        let doubt = self.doubt;
+        let sql = self.take_sql()?;
+        let mut statement = Statement::without_values(without_text_after(&sql)).with_doubt(doubt);
+        let names = names_of_places(&statement.sql);
+        if !names.is_empty() {
+            statement.values = Values::Named(names.into_iter().map(|name| (name, Value::Missing)).collect());
+        }
+        Some(statement)
+    }
+
+    /// The statement whose values did not come. Two loggers can write the same one twice, and an error has it again.
+    fn take_other_than(&mut self, next: Option<&Statement>) -> Option<Statement> {
+        self.without_values.take().filter(|before| next.map_or(true, |next| next.sql != before.sql))
     }
 
     fn go_on(&mut self, text: &str) {
@@ -92,27 +131,37 @@ impl SqlAlchemy {
         }
     }
 
-    fn end_with(&mut self, values: &str, is_error: bool) -> Vec<Statement> {
+    fn end_with(&mut self, values: &str) -> Vec<Statement> {
         self.is_in_statement = false;
-        let Some(sql) = self.sql.take() else {
+        let Some(sql) = self.take_sql() else {
             return Vec::new();
         };
-        let sql = if is_error { sql.trim_end().trim_end_matches(']') } else { &sql };
-        if !looks_like_sql(sql) {
-            return Vec::new();
-        }
         // After the values of an error there can be a link to the documentation.
         let node = literal::read(values).map(|(node, _)| node);
         let statements: Vec<Statement> = match node {
-            Some(node) => sets_of_values(node).into_iter().map(|values| Statement::new(sql, values)).collect(),
-            None => vec![Statement::without_values(sql)],
+            Some(node) => sets_of_values(node).into_iter().map(|values| Statement::new(&sql, values)).collect(),
+            None => vec![Statement::without_values(&sql)],
         };
-        // The engine writes the values after each statement, but not the names of the threads. Two loggers can write
-        // the same statement twice.
-        let is_mixed = self.without_values.take().is_some_and(|before| before.trim_end() != sql.trim_end());
+        // The engine writes the values after each statement, but not the names of the threads. An error has its own.
+        let before = self.take_other_than(statements.first());
+        let is_mixed = before.is_some() && !self.is_error;
         let doubt = self.doubt.or(is_mixed.then_some(Doubt::Mixed));
-        statements.into_iter().map(|statement| statement.with_doubt(doubt)).collect()
+        let statements = statements.into_iter().map(|statement| statement.with_doubt(doubt));
+        before.into_iter().chain(statements).collect()
     }
+}
+
+/// If no values say where the statement ends, it ends at an empty line that has no SQL after it.
+fn without_text_after(sql: &str) -> &str {
+    let is_end =
+        |at: &usize| sql[*at..].trim_start_matches('\n').lines().next().is_some_and(|next| !continues_sql(next));
+    sql.match_indices("\n\n").map(|(at, _)| at).find(is_end).map_or(sql, |end| &sql[..end])
+}
+
+/// The `name` of each `%(name)s`.
+fn names_of_places(sql: &str) -> Vec<String> {
+    let after_marks = sql.split("%(").skip(1);
+    after_marks.filter_map(|rest| rest.split_once(")s")).map(|(name, _)| name.to_string()).collect()
 }
 
 /// `INFO sqlalchemy.engine.Engine SELECT`, `INFO:sqlalchemy.engine.Engine:SELECT` or

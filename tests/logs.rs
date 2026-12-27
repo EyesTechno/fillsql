@@ -749,3 +749,31 @@ fn backslashes_for_mysql() {
     let log = "query: SELECT id FROM t WHERE path = ? -- PARAMETERS: [\"C:\\\\x\"]\n";
     assert_eq!(fillsql(&["--mysql"], log), "SELECT id FROM t WHERE path = 'C:\\\\x';\n");
 }
+
+#[test]
+fn sqlalchemy_statements_whose_values_the_log_does_not_have() {
+    check(
+        "\
+INFO sqlalchemy.engine.Engine SELECT a FROM t
+WHERE b = ?
+INFO sqlalchemy.engine.Engine COMMIT
+INFO sqlalchemy.engine.Engine INSERT INTO t (a) VALUES (%(a)s)
+
+Traceback (most recent call last):
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: u
+[SQL: SELECT c[1]
+FROM u]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+",
+        "\
+-- fillsql: the log has no values for this statement, which needs 1
+SELECT a FROM t
+WHERE b = ?;
+-- fillsql: the log does not show 1 of the values
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- INSERT INTO t (a) VALUES (@a);
+SELECT c[1]
+FROM u;
+",
+    );
+}
