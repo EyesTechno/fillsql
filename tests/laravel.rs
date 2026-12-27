@@ -291,6 +291,71 @@ fn a_text_without_its_end_does_not_hide_the_rest_of_the_log() {
     check(&format!("\"query\" => \"select 1\n{other}\"query\" => \"select 2\"\n\"bindings\" => []\n"), "select 2;\n");
 }
 
+const UNQUOTED: &str =
+    "-- fillsql: are its texts right? The log has them without quotes, so it does not say where each one ends\n";
+const COMMENT: &str = "-- fillsql: it changes data, so it is a comment until you have checked it\n";
+
+#[test]
+fn an_error_with_its_values() {
+    let error = "SQLSTATE[HY000]: General error: 1 no such table: users";
+    let filled =
+        format!("{UNQUOTED}select * from \"users\" where \"name\" = 'O''Brien (Bo)' and \"id\" = 7 limit 1;\n");
+    let sql = "select * from \"users\" where \"name\" = O'Brien (Bo) and \"id\" = 7 limit 1";
+    let connection = "Connection: mysql, Host: 127.0.0.1, Port: 3306, Database: shop";
+    check(&format!("{error} (SQL: {sql})\n"), &filled);
+    check(&format!("{error} ({connection}, SQL: {sql})\n"), &filled);
+    let json = sql.replace('"', "\\\"");
+    check(
+        &format!("{{\"exception\":\"[object] ({error} (SQL: {json}) at /app/Connection.php:825)\n[stacktrace]\n"),
+        &filled,
+    );
+    check(
+        &format!(
+            "[2024-01-27 09:12:50] local.ERROR: {error} (SQL: select 1 where \"a\" in (1, 2)) {{\"exception\":\"\n"
+        ),
+        "select 1 where \"a\" in (1, 2);\n",
+    );
+}
+
+#[test]
+fn an_error_of_a_change() {
+    check(
+        "(SQL: insert into \"users\" (\"name\", \"note\", \"paid\") values (Bo, ?, 1))\n",
+        &format!(
+            "{UNQUOTED}-- fillsql: the log does not show 1 of the values\n{COMMENT}\
+             -- insert into \"users\" (\"name\", \"note\", \"paid\") values ('Bo', ?, 1);\n"
+        ),
+    );
+    check(
+        "(SQL: insert into \"users\" (\"name\", \"paid\") values (Bo, Al, 1))\n",
+        &format!("{UNQUOTED}{COMMENT}-- insert into \"users\" (\"name\", \"paid\") values (Bo, Al, 1);\n"),
+    );
+    check(
+        "(SQL: update \"users\" set \"note\" = hi :), \"paid\" = 1 where \"id\" = 5)\n",
+        &format!("{UNQUOTED}{COMMENT}-- update \"users\" set \"note\" = 'hi :)', \"paid\" = 1 where \"id\" = 5;\n"),
+    );
+    check("(SQL: delete from \"users\" where \"id\" = 5)\n", "delete from \"users\" where \"id\" = 5;\n");
+}
+
+#[test]
+fn an_error_that_hides_the_values() {
+    check(
+        "(Connection: mysql, Host: 127.0.0.1, Port: 3306, Database: shop, SQL: select * from `users`\nwhere `id` = ?)\n",
+        "-- fillsql: the log has no values for this statement, which needs 1\nselect * from `users`\nwhere `id` = ?;\n",
+    );
+}
+
+#[test]
+fn an_error_without_its_end() {
+    check(
+        "(SQL: delete from \"users\" where \"id\" = 5\n[2024-01-27 09:12:50] other\n",
+        &format!(
+            "-- fillsql: is the statement complete? The log has other lines in the middle of it\n\
+             {COMMENT}-- delete from \"users\" where \"id\" = 5;\n"
+        ),
+    );
+}
+
 #[test]
 fn a_query_log_that_was_cut() {
     check(
