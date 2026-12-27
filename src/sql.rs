@@ -79,6 +79,7 @@ const OBJECTS: &[&str] = &[
 const INNER_WORDS: &[&str] = &[
     "from",
     "where",
+    "window",
     "values",
     "set",
     "and",
