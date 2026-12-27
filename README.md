@@ -48,6 +48,8 @@ You do not have to say which one it is, and one log can have several.
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
 | GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
+| jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
+| P6Spy | `...\|statement\|connection 4\|url ...\|` and the statement twice, the second time with its values, and its `MultiLineFormat` |
 | PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values |
 
 Of the logs that have the values already, you get only the statements, without the rest of the line and with the same comments when something is not sure.
@@ -134,6 +136,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
 - PostgreSQL statements that syslog cuts in lines with their own header.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
+- The formats that you can write for P6Spy, other than its own ones.
 - The bytes that GORM writes as `<binary>` are a place with a comment.
 
 Logs have personal data, and so will the result.

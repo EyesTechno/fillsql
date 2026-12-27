@@ -148,6 +148,28 @@ pub fn split<'a>(sql: &'a str, values: &Values) -> Vec<Piece<'a>> {
     }
 }
 
+/// Can the second statement be the first one with values in its places?
+pub fn has_same_text(with_places: &str, filled: &str) -> bool {
+    let pieces = split(with_places, &Values::Ordered(Vec::new()));
+    if matches!(pieces[..], [Piece::Text(_)]) {
+        return with_places == filled;
+    }
+    let mut rest = filled;
+    for (index, piece) in pieces.iter().enumerate() {
+        let Piece::Text(text) = piece else {
+            continue;
+        };
+        let found = if index == 0 { rest.starts_with(text).then_some(0) } else { rest.find(text) };
+        let Some(at) = found else {
+            return false;
+        };
+        let is_last = index + 1 == pieces.len();
+        rest = if is_last && rest.ends_with(text) { "" } else { &rest[at + text.len()..] };
+    }
+    let ends_with_place = pieces.last().is_some_and(|piece| !matches!(piece, Piece::Text(_)));
+    rest.is_empty() || ends_with_place
+}
+
 /// Is there a `%s` that is not in a text, such as the one of `LIKE '%some%'`?
 pub fn has_percent_place(sql: &str) -> bool {
     let mut at = 0;

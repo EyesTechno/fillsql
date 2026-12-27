@@ -154,6 +154,24 @@ sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed
 }
 
 #[test]
+fn rails_with_the_statement_below() {
+    check(
+        "\
+   User Load (0.1ms)  
+       SELECT
+           \"users\".*
+       FROM users
+       WHERE id = ?  [[\"id\", 1]]
+   Post Load (0.1ms)  
+       SELECT
+           count(*)
+  ↳ app/models/post.rb:8
+",
+        "SELECT\n           \"users\".*\n       FROM users\n       WHERE id = 1;\nSELECT\n           count(*);\n",
+    );
+}
+
+#[test]
 fn rails_with_a_transaction() {
     check(
         "   (0.1ms)  BEGIN\n  User Destroy (0.7ms)  DELETE FROM users WHERE id = 22\n   (3.4ms)  COMMIT\n",
@@ -336,6 +354,74 @@ SELECT * FROM `users` WHERE name = 'it''s?';
 -- fillsql: it changes data, so it is a comment until you have checked it
 -- INSERT INTO `files` (`data`) VALUES (?);
 ",
+    );
+}
+
+#[test]
+fn jooq() {
+    check(
+        "\
+10:42:09,972 DEBUG [org.jooq.tools.LoggerListener ] - Executing query          : select 1 from dual
+10:42:09,973 DEBUG [org.jooq.tools.LoggerListener ] - Fetched result           : +----+
+10:42:09,974 DEBUG [org.jooq.tools.LoggerListener ] - Executing query          : select 'a' where b = ?
+10:42:09,975 DEBUG [org.jooq.tools.LoggerListener ] - Executing query          : 
+delete from t
+where c = ?
+10:42:09,976 DEBUG [org.jooq.tools.LoggerListener ] - -> with bind values      : select 'a' where b = 'it''s'
+10:42:09,977 DEBUG [org.jooq.tools.LoggerListener ] - -> with bind values      : 
+delete from t
+where c = 5
+10:42:09,978 DEBUG [org.jooq.tools.LoggerListener ] - Affected row(s)          : 1
+",
+        "select 1 from dual;\nselect 'a' where b = 'it''s';\ndelete from t\nwhere c = 5;\n",
+    );
+}
+
+#[test]
+fn jooq_with_values_that_it_has_cut() {
+    check(
+        "\
+LoggerListener : Executing query          : select ?
+LoggerListener : -> with bind values      : select 'aa...' -- Bind values may have been abbreviated for DEBUG logging.
+",
+        "\
+-- fillsql: are its values complete? The log says that it can have only the start of the long ones
+select 'aa...';
+",
+    );
+}
+
+#[test]
+fn p6spy() {
+    check(
+        "\
+1700000000|3|statement|connection 4|url jdbc:h2:mem|SELECT 'a|b' || c FROM t WHERE d = ?|SELECT 'a|b' || c FROM t WHERE d = 'x|y'
+1700000001|0|commit|connection 4|url jdbc:h2:mem||
+12:00:00.123 INFO p6spy : 1700000002|3|statement|connection 4|DELETE FROM t WHERE a = ?|DELETE FROM t WHERE a = 5
+",
+        "SELECT 'a|b' || c FROM t WHERE d = 'x|y';\nDELETE FROM t WHERE a = 5;\n",
+    );
+}
+
+#[test]
+fn p6spy_in_several_lines() {
+    check(
+        "\
+#1700000000 | took 3ms | statement | connection 4| url jdbc:h2:mem
+DELETE FROM t
+WHERE a = ? AND b = ?
+DELETE FROM t
+WHERE a = 'one;
+two' AND b = 2;
+#1700000001 | took 0ms | commit | connection 4| url jdbc:h2:mem
+
+;
+#1700000002 | took 3ms | statement | connection 4| url jdbc:h2:mem
+SELECT ?
+SELECT 1
+12:00:00 INFO other line
+",
+        "DELETE FROM t\nWHERE a = 'one;\ntwo' AND b = 2;\nSELECT 1;\n",
     );
 }
 
