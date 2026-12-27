@@ -40,6 +40,9 @@ impl Entries {
     fn read_line(&mut self, raw: &str) -> Vec<Entry> {
         let line = Line::new(raw);
         if !line.text.trim_start().starts_with('{') {
+            if let Some(entries) = json::unpack_field(&line) {
+                return entries;
+            }
             return self.syslog.read(line).into_iter().map(Entry::Line).collect();
         }
         match json::unpack(&line) {

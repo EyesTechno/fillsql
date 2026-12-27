@@ -40,6 +40,28 @@ app_1  | {"query":"UPDATE t SET a = ? WHERE b = ?","parameters":[null,2],"driver
 }
 
 #[test]
+fn a_message_in_an_object_with_a_key_in_each_line() {
+    check(
+        r#"{
+    "sql": "Executing (default): SELECT \"id\" FROM \"video\";",
+    "tags": [
+        "sql"
+    ],
+    "level": "debug"
+}
+[2022-05-11T04:45:50.572Z] INFO (9154 on host):
+    module: "database"
+    message: "[sequelize] Executing (default): SELECT \"text\" FROM \"Data\";"
+{
+    "message": "Failed query: select \"id\" from \"posts\" where \"id\" = $1\nparams: 7",
+    "stack": "Error: Failed query"
+}
+"#,
+        "SELECT \"id\" FROM \"video\";\nSELECT \"text\" FROM \"Data\";\nselect \"id\" from \"posts\" where \"id\" = 7;\n",
+    );
+}
+
+#[test]
 fn a_line_that_docker_has_cut() {
     check(
         r#"{"log":"query: DELETE FROM t WHERE a = 1 A","stream":"stdout","time":"2024-06-06T02:40:28.933818881Z"}
