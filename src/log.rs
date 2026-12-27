@@ -1,18 +1,18 @@
 use crate::entries::{Entries, Entry};
 use crate::fill::{fill, Dialect};
-use crate::readers::Readers;
+use crate::programs::Programs;
 use crate::value::Statement;
 
 /// Turns the lines of a log into statements that can run.
 pub struct Log {
     entries: Entries,
-    readers: Readers,
+    programs: Programs,
     dialect: Dialect,
 }
 
 impl Log {
     pub fn new(dialect: Dialect) -> Log {
-        Log { entries: Entries::default(), readers: Readers::new(), dialect }
+        Log { entries: Entries::default(), programs: Programs::default(), dialect }
     }
 
     /// Reads one line, with its end, and returns the statements whose values are known with it.
@@ -25,7 +25,7 @@ impl Log {
     pub fn finish(&mut self) -> Vec<String> {
         let entries = self.entries.finish();
         let mut filled = self.fill_entries(entries);
-        let statements = self.readers.finish();
+        let statements = self.programs.finish();
         filled.extend(self.fill_all(&statements));
         filled
     }
@@ -34,8 +34,8 @@ impl Log {
         let mut statements = Vec::new();
         for entry in entries {
             statements.extend(match entry {
-                Entry::Line(line) => self.readers.read(&line),
-                Entry::Statement(statement) => self.readers.add(statement),
+                Entry::Line(line) => self.programs.read(&line),
+                Entry::Statement { program, statement } => self.programs.add(&program, statement),
             });
         }
         self.fill_all(&statements)

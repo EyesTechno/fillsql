@@ -106,6 +106,7 @@ Some of them do not write the values until you ask:
 - A `?` can be inside a text, a name or a comment, or be an operator of PostgreSQL: `data ? 'key'`.
 - A value can have quotes, commas, line breaks or another `?`.
 - The lines of several threads are mixed, and Hibernate can write the same statement twice.
+- The lines of several programs are mixed too: `docker compose logs`, `heroku logs` and journald write the name of each one before its lines, and `fillsql` reads each program on its own.
 - A batch has one statement and many rows of values: you get one statement for each row.
 - `x -?` with `-1` is `x --1`, which is a comment.
 

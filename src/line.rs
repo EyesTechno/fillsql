@@ -1,7 +1,10 @@
+use crate::collector::{self, Collected};
 use crate::sql::{is_piece_of_sql, looks_like_sql, starts_with_inner_word};
 
 /// One line of the log, without colours and without the end of the line.
 pub struct Line {
+    /// The name of the program that wrote it, if the log has the ones of several.
+    pub program: String,
     pub text: String,
     /// The log can end in the middle of its last line.
     pub has_end: bool,
@@ -38,9 +41,6 @@ const LEVELS: &[&str] = &[
     "trc",
 ];
 
-/// Docker writes nine decimals, without the zeros at the end, and programs up to six: `2023-01-31T19:41:19.273934Z`.
-const DOCKER_TIME_LENGTH: usize = "2023-01-31T19:41:19.2739340Z".len();
-
 /// A level is one of the first words of a line: `2024-04-04 07:55:06,591 TRACE [...]`.
 const LEVEL_WITHIN: usize = 80;
 
@@ -49,9 +49,9 @@ impl Line {
         let content = raw.trim_end_matches(['\n', '\r']);
         let clean = without_colours(content);
         // Windows programs can write a byte order mark, which nobody sees.
-        let text = without_collector(without_service(clean.trim_start_matches('\u{feff}')));
+        let Collected { program, text } = collector::split(clean.trim_start_matches('\u{feff}'));
         let is_full = [content.len(), text.len()].into_iter().any(Line::is_usual_limit);
-        Line { text: text.to_string(), has_end: raw.ends_with('\n'), is_full }
+        Line { program: program.to_string(), text: text.to_string(), has_end: raw.ends_with('\n'), is_full }
     }
 
     pub fn is_usual_limit(length: usize) -> bool {
@@ -95,58 +95,6 @@ impl Line {
     }
 }
 
-/// Docker Compose writes the name of the service first, `api-1  | SELECT 1`, and Heroku a time and a name:
-/// `2021-06-03T16:52:39.457130+00:00 app[web.1]: SELECT 1`.
-fn without_service(text: &str) -> &str {
-    if let Some((header, rest)) = text.split_once("]: ") {
-        let is_heroku = header.split_once(' ').is_some_and(|(time, name)| {
-            time.contains('T') && starts_with_time(time) && name.contains('[') && !name.contains(' ')
-        });
-        return if is_heroku { rest } else { text };
-    }
-    let Some((name, rest)) = text.split_once(" | ") else {
-        return text;
-    };
-    let name = name.trim_end();
-    let is_name = name.starts_with(|letter: char| letter.is_ascii_lowercase())
-        && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "_-".contains(letter));
-    if is_name {
-        rest
-    } else {
-        text
-    }
-}
-
-/// What collects the lines of a program can write a time before each one, so that all of them look like a new entry:
-/// journald, `Jun 28 02:43:47 host python3[26908]: FROM tags`, and Docker, `2023-01-31T19:41:19.273934099Z FROM post`.
-fn without_collector(text: &str) -> &str {
-    if let Some((header, rest)) = text.split_once("]: ") {
-        let words: Vec<&str> = header.split_whitespace().collect();
-        // PostgreSQL needs its header, which has the number of the process, except in the lines that go on with an entry:
-        // the server writes a tab before them.
-        let is_without_need = |name: &str| !name.starts_with("postgres") || rest.starts_with(['\t', ' ']);
-        let is_program = matches!(words[..], [_, _, _, _, name] if name.contains('[') && is_without_need(name));
-        if is_program && starts_with_time(text) {
-            return rest;
-        }
-    }
-    let Some((time, rest)) = text.split_once(' ') else {
-        return text;
-    };
-    let is_docker_time = time.len() >= DOCKER_TIME_LENGTH && time.ends_with('Z') && time.contains('T');
-    if is_docker_time && starts_with_time(time) {
-        return rest;
-    }
-    // `2024-09-23 00:44:19 FROM admins`: no program starts an entry like that.
-    let (hour, after_time) = rest.split_once(' ').unwrap_or_default();
-    let is_hour = hour.chars().all(|letter| letter.is_ascii_digit() || ":.,".contains(letter));
-    if is_hour && starts_with_time(text) && starts_with_inner_word(after_time) {
-        after_time
-    } else {
-        text
-    }
-}
-
 fn without_colours(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
     let mut rest = text;
@@ -160,7 +108,7 @@ fn without_colours(text: &str) -> String {
 }
 
 /// `2024-04-04`, `[13:48:05]`, `16:12:31 INF` or `Apr 18 01:27:47`.
-fn starts_with_time(text: &str) -> bool {
+pub fn starts_with_time(text: &str) -> bool {
     let start: String = text.trim_start_matches('[').chars().take(8).collect();
     let has_mark = start.contains([':', '-', '/', '.']);
     let is_numeric = start.chars().all(|letter| letter.is_ascii_digit() || ":-/.".contains(letter));
@@ -172,12 +120,15 @@ fn starts_with_time(text: &str) -> bool {
     (start.len() == 8 && has_mark && is_numeric) || is_syslog
 }
 
+pub fn is_level(word: &str) -> bool {
+    LEVELS.iter().any(|level| word.eq_ignore_ascii_case(level))
+}
+
 fn has_level(text: &str) -> bool {
     let end = text.char_indices().nth(LEVEL_WITHIN).map_or(text.len(), |(at, _)| at);
     // `@@ERROR` is a variable of SQL Server.
     let is_separator = |letter: char| !letter.is_alphanumeric() && letter != '@';
     let mut words = text[..end].split(is_separator).filter(|word| !word.is_empty());
-    let is_level = |word: &str| LEVELS.iter().any(|level| word.eq_ignore_ascii_case(level));
     let is_upper_level = |word: &str| word.chars().all(|letter| letter.is_ascii_uppercase()) && is_level(word);
     let starts_with_level = words.next().is_some_and(is_level) && !text.starts_with(char::is_whitespace);
     (starts_with_level && text.contains(':')) || words.any(is_upper_level)
@@ -223,13 +174,12 @@ fn groups(text: &str, start: char, end: char) -> impl Iterator<Item = &str> {
 }
 
 fn is_thread_name(group: &str) -> bool {
-    let is_level = LEVELS.iter().any(|level| group.eq_ignore_ascii_case(level));
     let is_time = group.contains(':') && group.starts_with(|letter: char| letter.is_ascii_digit());
     // `[24-2]` counts the lines of one entry in syslog.
     let is_line_number =
         group.split_once('-').is_some_and(|(a, b)| a.parse::<u64>().is_ok() && b.parse::<u64>().is_ok());
     let is_class = group.contains('.') && !group.contains(' ');
-    !group.is_empty() && !is_level && !is_time && !is_line_number && !is_class
+    !group.is_empty() && !is_level(group) && !is_time && !is_line_number && !is_class
 }
 
 #[cfg(test)]
@@ -250,23 +200,8 @@ mod tests {
     }
 
     #[test]
-    fn the_time_of_a_collector_does_not_start_an_entry() {
-        for text in [
-            "Jun 28 02:43:47 host.local python3[26908]: FROM tags",
-            "2023-01-31T19:41:19.273934099Z FROM tags",
-            "2024-09-23 00:44:19 FROM tags",
-            "api-1  | FROM tags",
-            "\u{feff}FROM tags",
-        ] {
-            assert_eq!(Line::new(text).text, "FROM tags");
-        }
-        for text in [
-            "Apr 18 01:27:47 host postgres[792]: [21-1] LOG:  hello",
-            "2024-09-23 00:44:19 [INF] from",
-            "2018-04-30 20:14:20,274:INFO:sqlalchemy.engine.base.Engine:SELECT EXISTS (SELECT 1",
-        ] {
-            assert_eq!(Line::new(text).text, text);
-        }
+    fn a_byte_order_mark_is_not_part_of_the_line() {
+        assert_eq!(Line::new("\u{feff}FROM tags").text, "FROM tags");
     }
 
     #[test]
