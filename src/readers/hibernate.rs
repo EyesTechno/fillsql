@@ -29,7 +29,8 @@ const BINDING: &str = "binding parameter ";
 const TIME_UNITS: &[&str] = &["ns", "us", "µs", "ms", "s"];
 const NUMBER_TYPES: &[&str] =
     &["BIGINT", "INTEGER", "SMALLINT", "TINYINT", "NUMERIC", "DECIMAL", "DOUBLE", "FLOAT", "REAL"];
-const BINARY_TYPES: &[&str] = &["VARBINARY", "BINARY", "LONGVARBINARY", "BLOB"];
+/// The log does not have the bytes, and an array is there as Java prints it, without quotes: `[a, b]`.
+const WITHOUT_VALUE_TYPES: &[&str] = &["VARBINARY", "BINARY", "LONGVARBINARY", "BLOB", "ARRAY"];
 
 impl Reader for Hibernate {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
@@ -176,11 +177,11 @@ fn typed_value(kind: &str, text: &str) -> Value {
         "true" | "false" if kind == "BOOLEAN" || kind == "BIT" => return Value::boolean(text == "true"),
         _ => {}
     }
-    if NUMBER_TYPES.contains(&kind) && is_number(text) {
-        return Value::Bare(text.to_string());
+    if NUMBER_TYPES.contains(&kind) {
+        // An enum has its name in the log, `(1:TINYINT) <- [ACTIVE]`, and its number in the database.
+        return if is_number(text) { Value::Bare(text.to_string()) } else { Value::Missing };
     }
-    let is_object = text.starts_with("java.util.GregorianCalendar[") || text.starts_with("[B@");
-    if is_object || BINARY_TYPES.contains(&kind) {
+    if text.starts_with("java.util.GregorianCalendar[") || WITHOUT_VALUE_TYPES.contains(&kind) {
         return Value::Missing;
     }
     Value::Text(java_date(text).unwrap_or_else(|| text.to_string()))

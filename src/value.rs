@@ -97,6 +97,34 @@ impl Statement {
     }
 }
 
+/// Java prints an object that has no text of its own as its class and a number, `com.shop.Item@4233641c`, an array as
+/// `[B@70d21742`, and a list as `[com.shop.Item@4233641c, com.shop.Item@3b39b1d1]`.
+pub fn is_java_object(text: &str) -> bool {
+    let is_object = |text: &str| {
+        text.rsplit_once('@').is_some_and(|(class, number)| {
+            let is_number = (1..=8).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_hexdigit());
+            is_number && (is_java_class(class) || is_java_array(class))
+        })
+    };
+    let items = text.strip_prefix('[').and_then(|text| text.strip_suffix(']'));
+    is_object(text) || items.is_some_and(|items| items.split(", ").all(is_object))
+}
+
+/// `com.shop.Order$Item`: an address of mail has no capital letter after a dot.
+fn is_java_class(text: &str) -> bool {
+    let is_name_letter = |letter: char| letter.is_alphanumeric() || "_$".contains(letter);
+    let is_name = |name: &str| !name.is_empty() && name.chars().all(is_name_letter);
+    let last = text.rsplit_once('.').map(|(_, name)| name);
+    last.is_some_and(|name| name.starts_with(char::is_uppercase)) && text.split('.').all(is_name)
+}
+
+/// `[B`, `[[I` or `[Ljava.lang.String;`
+fn is_java_array(text: &str) -> bool {
+    let kind = text.trim_start_matches('[');
+    let is_kind = kind.strip_prefix('L').and_then(|class| class.strip_suffix(';')).is_some_and(is_java_class);
+    kind.len() < text.len() && (is_kind || (kind.len() == 1 && "BCDFIJSZ".contains(kind)))
+}
+
 /// A number that means the same without quotes: `12`, `-0.5`, `1.2E+10`, but not `007`, `1.` or `NaN`.
 pub fn is_number(text: &str) -> bool {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
@@ -121,7 +149,22 @@ fn is_digits(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_number;
+    use super::{is_java_object, is_number};
+
+    #[test]
+    fn knows_the_objects_that_java_does_not_print() {
+        for text in [
+            "com.shop.Order$Item@4233641c",
+            "[com.shop.Item@4233641c, com.shop.Item@3b39b1d]",
+            "[B@70d21742",
+            "[Ljava.lang.String;@1f",
+        ] {
+            assert!(is_java_object(text), "{text}");
+        }
+        for text in ["ann.lee@beef", "Ann@4233641c", "a@b.c", "[a@b.c]", "[]", "com.shop.Item", "@1f"] {
+            assert!(!is_java_object(text), "{text}");
+        }
+    }
 
     #[test]
     fn only_plain_numbers_go_without_quotes() {

@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use crate::change::{changes_data, is_cut, word_without_where};
 use crate::sql::{self, Piece};
-use crate::value::{Doubt, Statement, Value, Values};
+use crate::value::{is_java_object, Doubt, Statement, Value, Values};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dialect {
@@ -171,13 +171,13 @@ impl<'a> Filler<'a> {
     }
 
     fn write_value(&mut self, value: &Value, piece: &Piece) {
-        let literal = match value {
-            Value::Missing => {
-                self.missing += 1;
-                place_name(piece)
-            }
-            value => self.literal(value),
+        let is_missing = match value {
+            Value::Missing => true,
+            Value::Text(text) => is_java_object(text),
+            _ => false,
         };
+        let literal = if is_missing { place_name(piece) } else { self.literal(value) };
+        self.missing += usize::from(is_missing);
         // `a -?` with -1 would become `a --1`, a comment, and `limit?` would become `limit5`.
         let joins_minus = self.output.ends_with('-') && literal.starts_with('-');
         let joins_word = self.output.ends_with(|letter: char| letter.is_alphanumeric());

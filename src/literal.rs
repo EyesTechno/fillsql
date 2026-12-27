@@ -122,7 +122,9 @@ fn python_date(inside: &str) -> Option<String> {
 }
 
 fn map_value(pairs: &[(Node, Node)], source: String) -> Value {
-    let is_json = source.trim_start_matches(['{', ' ', '\n']).starts_with(['"', '}']);
+    // Ruby writes a hash as `{"a"=>1}`, which no database reads.
+    let is_ruby = source.contains("\"=>") || source.contains("\" => ");
+    let is_json = !is_ruby && source.trim_start_matches(['{', ' ', '\n']).starts_with(['"', '}']);
     if let Some(bytes) = node_buffer(pairs) {
         return Value::Bytes(bytes);
     }

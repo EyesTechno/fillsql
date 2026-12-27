@@ -47,8 +47,6 @@ pub fn value_of(text: &str) -> Value {
         "true" => Value::boolean(true),
         "false" => Value::boolean(false),
         null if null.starts_with("NULL(") && null.ends_with(')') => Value::Null,
-        // Java writes an array as its type and a number: `[B@70d21742`.
-        array if array.starts_with('[') && array.contains('@') => Value::Missing,
         text => Value::guess(text),
     }
 }
