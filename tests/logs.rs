@@ -368,6 +368,14 @@ insert into `users` (`id`, `data`) values (1, '{\"a\":\"\\\\n\"}');
 }
 
 #[test]
+fn places_with_a_number_after_a_question_mark() {
+    check(
+        "query: UPDATE t SET a = ?2 WHERE b = ?1 AND c <> ?2 -- PARAMETERS: [1,\"x\"]\n",
+        "UPDATE t SET a = 'x' WHERE b = 1 AND c <> 'x';\n",
+    );
+}
+
+#[test]
 fn typeorm_with_a_statement_without_values_before_another_one() {
     check("query: SELECT 1\nquery: SELECT ? -- PARAMETERS: [2]\n", "SELECT 1;\nSELECT 2;\n");
 }
