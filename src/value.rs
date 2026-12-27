@@ -1,3 +1,5 @@
+use crate::sql::places_of;
+
 /// One value that the log has for a statement.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -90,6 +92,11 @@ impl Statement {
     /// A statement that the log has with its values in it.
     pub fn in_place(sql: &str) -> Statement {
         Statement { is_end_known: false, ..Statement::new(sql, Values::InPlace) }
+    }
+
+    /// Could the values that come after another statement be of this one, which has none?
+    pub fn waits_for_values_before(&self, next: &str) -> bool {
+        self.values == Values::Ordered(Vec::new()) && places_of(&self.sql) > 0 && self.sql != next.trim()
     }
 
     pub fn with_doubt(self, doubt: Option<Doubt>) -> Statement {

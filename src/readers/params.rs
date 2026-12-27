@@ -2,7 +2,7 @@ use super::Reader;
 use crate::change::needs_more;
 use crate::line::Line;
 use crate::literal::{self, Node};
-use crate::sql::{self, continues_sql, looks_like_sql};
+use crate::sql::{continues_sql, looks_like_sql, places_of};
 use crate::value::{Doubt, Statement, Value, Values};
 
 /// The logs of JavaScript, which all have the statement and then a list of values:
@@ -17,6 +17,8 @@ use crate::value::{Doubt, Statement, Value, Values};
 #[derive(Default)]
 pub struct Params {
     sql: Option<String>,
+    /// The statement before this one has no values yet, so the next ones can be of any of them.
+    is_mixed: bool,
     doubt: Option<Doubt>,
 }
 
@@ -34,12 +36,16 @@ impl Reader for Params {
         }
         if let Some(after) = after_query_mark(text) {
             let finished = self.finish();
-            return finished.into_iter().chain(self.read_query(after)).collect();
+            let next = self.read_query(after);
+            let sql = self.sql.as_deref().unwrap_or_default();
+            self.is_mixed = finished.iter().any(|before| before.waits_for_values_before(sql));
+            return finished.into_iter().chain(next).collect();
         }
         if self.sql.is_none() || text.trim().is_empty() {
             return Vec::new();
         }
         if let Some(values) = values_line(text) {
+            self.doubt = self.doubt.or(self.is_mixed.then_some(Doubt::Mixed));
             return self.end_with(values).into_iter().collect();
         }
         match &mut self.sql {
@@ -140,8 +146,7 @@ fn listed_values(text: &str, sql: &str) -> Values {
     if let Some((Node::List(nodes), _)) = literal::read(text).filter(|_| text.trim_start().starts_with('[')) {
         return Values::Ordered(nodes.into_iter().map(Node::into_value).collect());
     }
-    let places = sql::count_places(&sql::split(sql, &Values::Ordered(Vec::new())));
-    Values::Ordered(if places == 0 { Vec::new() } else { joined_values(text.trim()) })
+    Values::Ordered(if places_of(sql) == 0 { Vec::new() } else { joined_values(text.trim()) })
 }
 
 /// `42,Ann,{"a":1,"b":2}`: only a comma inside JSON can be told from the ones between values.
