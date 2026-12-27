@@ -57,6 +57,7 @@ impl Readers {
             Box::new(Marked::new(&django::DJANGO)),
             Box::new(Marked::new(&gorm::GORM)),
             Box::new(Marked::new(&monolog::MONOLOG)),
+            Box::<monolog::MonologContext>::default(),
             Box::new(Marked::new(&doctrine::DOCTRINE_ERROR)),
             Box::<query_log::QueryLog>::default(),
             Box::new(Marked::new(&laravel_error::LARAVEL_ERROR)),
