@@ -84,6 +84,15 @@ fn hibernate_prints_the_statement_twice_with_show_sql() {
 }
 
 #[test]
+fn hibernate_with_colours() {
+    check(
+        "\u{1b}[35m[Hibernate]\u{1b}[0m \n    \u{1b}[34mselect\u{1b}[0m\n        a \n    \u{1b}[34mfrom\u{1b}[0m\n        t\n\
+         [Hibernate] select b from t\n[Hibernate] is not a statement here\n",
+        "select\n        a \n    from\n        t;\nselect b from t;\n",
+    );
+}
+
+#[test]
 fn hibernate_with_the_time_that_each_statement_took() {
     check(
         "Hibernate: select a from t where b in (1)\nselect a from t where b in (1) (52000 ns)\nCOMMIT (0 ns)\n\

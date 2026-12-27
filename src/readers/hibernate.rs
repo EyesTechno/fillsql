@@ -45,6 +45,8 @@ struct Binding {
 
 const LOGGERS: &[&str] = &["org.hibernate.SQL", "o.h.SQL", "o.hibernate.SQL", "org.hib.SQL"];
 const CONSOLE: &str = "Hibernate:";
+/// With `highlight_sql`.
+const CONSOLE_WITH_COLOURS: &str = "[Hibernate]";
 const BINDING: &str = "binding parameter ";
 const TIME_UNITS: &[&str] = &["ns", "us", "µs", "ms", "s"];
 const NUMBER_TYPES: &[&str] =
@@ -212,7 +214,8 @@ fn start_of_statement(line: &Line) -> Option<(String, Source, &str)> {
             return Some((line.thread_around(logger), Source::Logger, sql));
         }
     }
-    let (_, sql) = line.text.split_once(CONSOLE)?;
+    let after_mark = line.text.split_once(CONSOLE).map(|(_, sql)| sql);
+    let sql = after_mark.or_else(|| line.text.trim_start().strip_prefix(CONSOLE_WITH_COLOURS))?;
     Some((String::new(), Source::Console, sql))
 }
 
