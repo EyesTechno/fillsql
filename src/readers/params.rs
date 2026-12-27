@@ -28,7 +28,8 @@ impl Reader for Params {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         let text = line.text.as_str();
         if let Some((before, values)) = split_at(text, COMMENT_MARKS) {
-            return self.read_comment(before, values).into_iter().collect();
+            let before_it = if split_at(before, QUERY_MARKS).is_some() { self.finish() } else { Vec::new() };
+            return before_it.into_iter().chain(self.read_comment(before, values)).collect();
         }
         if let Some((_, after)) = split_at(text, QUERY_MARKS) {
             let finished = self.finish();

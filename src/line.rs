@@ -169,7 +169,9 @@ fn starts_with_time(text: &str) -> bool {
 
 fn has_level(text: &str) -> bool {
     let end = text.char_indices().nth(LEVEL_WITHIN).map_or(text.len(), |(at, _)| at);
-    let mut words = text[..end].split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty());
+    // `@@ERROR` is a variable of SQL Server.
+    let is_separator = |letter: char| !letter.is_alphanumeric() && letter != '@';
+    let mut words = text[..end].split(is_separator).filter(|word| !word.is_empty());
     let is_level = |word: &str| LEVELS.iter().any(|level| word.eq_ignore_ascii_case(level));
     let is_upper_level = |word: &str| word.chars().all(|letter| letter.is_ascii_uppercase()) && is_level(word);
     let starts_with_level = words.next().is_some_and(is_level) && !text.starts_with(char::is_whitespace);

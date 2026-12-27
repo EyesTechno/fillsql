@@ -154,6 +154,14 @@ sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed
 }
 
 #[test]
+fn rails_with_a_transaction() {
+    check(
+        "   (0.1ms)  BEGIN\n  User Destroy (0.7ms)  DELETE FROM users WHERE id = 22\n   (3.4ms)  COMMIT\n",
+        "DELETE FROM users WHERE id = 22;\n",
+    );
+}
+
+#[test]
 fn rails_with_colours() {
     check(
         "  \u{1b}[1m\u{1b}[36mUser Load (0.3ms)\u{1b}[0m  \u{1b}[1m\u{1b}[34mSELECT \"users\".* FROM \"users\" WHERE \"users\".\"email\" = $1 LIMIT $2\u{1b}[0m  [[\"email\", \"a@b.c\"], [\"LIMIT\", 1]]\n",
@@ -174,6 +182,11 @@ SELECT \"id\" FROM \"user\" WHERE \"id\" = 42 AND \"tags\" && '{\"a\",\"b\"}';
 insert into `users` (`id`, `data`) values (1, '{\"a\":\"\\\\n\"}');
 ",
     );
+}
+
+#[test]
+fn typeorm_with_a_statement_without_values_before_another_one() {
+    check("query: SELECT 1\nquery: SELECT ? -- PARAMETERS: [2]\n", "SELECT 1;\nSELECT 2;\n");
 }
 
 #[test]
@@ -303,6 +316,16 @@ fn efcore_with_a_tag_and_an_empty_line() {
     check(&console, expected);
     let file = format!("12:00:00 [INF] {header}\n-- users by id\n\nSELECT 1\nWHERE 1 = @id\n\nThat was the query.\n");
     check(&file, expected);
+}
+
+#[test]
+fn efcore_with_its_other_messages() {
+    let header = "Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']";
+    for message in
+        ["Creating DbCommand for 'ExecuteNonQuery'.", "A data reader was disposed.", "Committing transaction."]
+    {
+        check(&format!("{header}\nIF @@ERROR <> 0 SET NOEXEC ON\n{message}\n"), "IF @@ERROR <> 0 SET NOEXEC ON;\n");
+    }
 }
 
 #[test]

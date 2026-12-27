@@ -106,7 +106,15 @@ impl<'a> Tokens<'a> {
     }
 
     fn has_unfinished_end(&self) -> bool {
-        self.tokens.last().is_some_and(|last| last.is_one_of(UNFINISHED_ENDS))
+        self.tokens.last().is_some_and(|last| last.is_one_of(UNFINISHED_ENDS)) && !self.ends_with_a_setting()
+    }
+
+    /// In `SET NOCOUNT ON` and `PRAGMA foreign_keys = ON`, the last word is a value. In `JOIN t ON` it is not.
+    fn ends_with_a_setting(&self) -> bool {
+        let is_start = |token: &&Token| token.is_one_of(&["set", "pragma", "join", "insert", "index"]);
+        let start = self.tokens.iter().rev().find(is_start);
+        self.tokens.last().is_some_and(|last| last.is_one_of(&["on"]))
+            && start.is_some_and(|start| start.is_one_of(&["set", "pragma"]))
     }
 
     fn word_without_where(&self) -> Option<&'static str> {
@@ -216,6 +224,7 @@ mod tests {
             "DELETE FROM t WHERE a = 'on",
             "UPDATE t SET a = 1,",
             "SELECT a, ... FROM t",
+            "UPDATE t SET a = 1 FROM b JOIN c ON",
             "DELETE FROM t /* the",
             "SELECT $a$ one",
         ] {
@@ -226,6 +235,8 @@ mod tests {
             "DELETE FROM t WHERE a = 'C:\\'",
             "INSERT INTO t VALUES ('...', '(') RETURNING *",
             "SELECT $a$ one ( $a$, '' -- (",
+            "SET NOCOUNT ON",
+            "PRAGMA foreign_keys = ON",
         ] {
             assert!(!is_cut(sql), "{sql}");
         }

@@ -53,6 +53,13 @@ fn the_rest_of_a_statement_that_has_already_ended() {
 }
 
 #[test]
+fn a_sentence_is_not_the_rest_of_a_statement() {
+    let start = "query: DELETE FROM t WHERE a = 1\n10:00:00 INFO something else\n";
+    check(&format!("{start}And then it stops.\n"), "DELETE FROM t WHERE a = 1;\n");
+    check_comment(&format!("{start}And b = 2\n"), INTERRUPTED, "DELETE FROM t WHERE a = 1");
+}
+
+#[test]
 fn a_statement_goes_on_in_the_next_lines() {
     let expected = "DELETE FROM t\nWHERE level = 'ERROR'\nAND b = 5;\n";
     let sql = "DELETE FROM t\nWHERE level = 'ERROR'\nAND b =";

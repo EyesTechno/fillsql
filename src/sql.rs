@@ -116,7 +116,14 @@ pub fn is_piece_of_sql(line: &str) -> bool {
 }
 
 pub fn starts_with_inner_word(text: &str) -> bool {
-    starts_with_word(text.trim_start(), INNER_WORDS)
+    starts_with_word(text.trim_start(), INNER_WORDS) && !is_sentence(text)
+}
+
+/// `And then I saw this` is not SQL: people write between the logs that they paste. `And id = 2` is.
+fn is_sentence(text: &str) -> bool {
+    let mut letters = text.trim_start().chars();
+    let has_capital = letters.next().is_some_and(char::is_uppercase) && letters.next().is_some_and(char::is_lowercase);
+    has_capital && !text.contains(['=', '<', '>', '?', '"', '`'])
 }
 
 fn starts_with_word(text: &str, words: &[&str]) -> bool {
