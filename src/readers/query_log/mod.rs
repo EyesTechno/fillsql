@@ -10,7 +10,7 @@
 //! ```
 //! This is `dump` and `dd`. The other files of this folder have the forms of `print_r`, `var_dump` and `var_export`.
 
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::object::statement_of;
@@ -52,9 +52,6 @@ const DATE: &str = "date";
 
 /// `Log::info('...', DB::getQueryLog())` and `response()->json(...)` write all the statements in one line.
 const JSON_START: &str = "[{\"query\":";
-
-/// A quote that nothing closes is not the start of a text: the rest of the log would be part of it.
-const LONGEST_TEXT: usize = 100_000;
 
 #[derive(Default)]
 pub struct QueryLog {

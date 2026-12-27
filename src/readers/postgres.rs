@@ -1,4 +1,4 @@
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
 use crate::sql::looks_like_sql;
 use crate::value::{Doubt, Statement, Value, Values};
@@ -31,7 +31,8 @@ const DETAIL: &str = "DETAIL:";
 
 impl Reader for Postgres {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
-        if let Some((process, detail)) = self.unfinished.take().filter(|_| !line.has_time()) {
+        let can_go_on = |detail: &str| !line.has_time() && detail.len() < LONGEST_TEXT;
+        if let Some((process, detail)) = self.unfinished.take().filter(|(_, detail)| can_go_on(detail)) {
             return self.read_values(process, format!("{detail}\n{}", without_tab(&line.text))).into_iter().collect();
         }
         if self.is_in_statement && !line.starts_entry() {

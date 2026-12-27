@@ -28,6 +28,10 @@ mod waiting;
 use marked::Marked;
 use waiting::Waiting;
 
+/// The bytes of a statement or of a value that takes several lines. One whose end is not in the log would take all the
+/// lines after it, and each line makes it be read again.
+const LONGEST_TEXT: usize = 200_000;
+
 pub trait Reader {
     /// Reads one line and returns the statements that are complete with it.
     fn read(&mut self, line: &Line) -> Vec<Statement>;

@@ -1,4 +1,4 @@
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::change::needs_more;
 use crate::line::Line;
 use crate::sql::{is_piece_of_sql, looks_like_sql};
@@ -73,7 +73,14 @@ impl Reader for Marked {
             return statements;
         }
         match self.sql.take() {
-            Some(sql) if self.is_next_line(&sql, line) => self.go_on(format!("{sql}\n{}", line.text)),
+            Some(sql) if self.is_next_line(&sql, line) => {
+                if sql.len() < LONGEST_TEXT {
+                    return self.go_on(format!("{sql}\n{}", line.text));
+                }
+                self.sql = Some(sql);
+                self.doubt(Doubt::Interrupted);
+                self.finish()
+            }
             sql => {
                 self.sql = sql;
                 self.finish()
