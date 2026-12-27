@@ -16,20 +16,21 @@ impl Log {
     }
 
     /// Reads one line, with its end, and returns the statements whose values are known with it.
-    pub fn read(&mut self, raw: &str) -> String {
+    pub fn read(&mut self, raw: &str) -> Vec<String> {
         let entries = self.entries.read(raw);
         self.fill_entries(entries)
     }
 
     /// Returns the statements that were waiting for more lines.
-    pub fn finish(&mut self) -> String {
+    pub fn finish(&mut self) -> Vec<String> {
         let entries = self.entries.finish();
-        let text = self.fill_entries(entries);
+        let mut filled = self.fill_entries(entries);
         let statements = self.readers.finish();
-        text + &self.fill_all(&statements)
+        filled.extend(self.fill_all(&statements));
+        filled
     }
 
-    fn fill_entries(&mut self, entries: Vec<Entry>) -> String {
+    fn fill_entries(&mut self, entries: Vec<Entry>) -> Vec<String> {
         let mut statements = Vec::new();
         for entry in entries {
             statements.extend(match entry {
@@ -40,7 +41,7 @@ impl Log {
         self.fill_all(&statements)
     }
 
-    fn fill_all(&self, statements: &[Statement]) -> String {
+    fn fill_all(&self, statements: &[Statement]) -> Vec<String> {
         statements.iter().map(|statement| fill(statement, self.dialect)).collect()
     }
 }

@@ -1,21 +1,9 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
-mod change;
-mod entries;
-mod fill;
-mod line;
-mod literal;
-mod log;
-mod object;
-mod options;
-mod readers;
-mod sql;
-mod value;
-
-use fill::Dialect;
-use log::Log;
-use options::{Action, HELP};
+use fillsql::fill::Dialect;
+use fillsql::log::Log;
+use fillsql::options::{self, Action, HELP};
 
 const FAILURE: u8 = 2;
 
@@ -56,9 +44,9 @@ fn fill_log(mut input: impl BufRead, dialect: Dialect) -> Result<(), String> {
         bytes.clear();
         let length = input.read_until(b'\n', &mut bytes).map_err(|error| error.to_string())?;
         if length == 0 {
-            return print(&log.finish());
+            return print(&log.finish().concat());
         }
-        print(&log.read(&String::from_utf8_lossy(&bytes)))?;
+        print(&log.read(&String::from_utf8_lossy(&bytes)).concat())?;
     }
 }
 

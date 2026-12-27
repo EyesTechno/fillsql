@@ -1,0 +1,178 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8f9fb, #11161d);
+  --panel: light-dark(#fff, #19212b);
+  --ink: light-dark(#1b2836, #e5ecf3);
+  --soft: light-dark(#52606d, #a2b0bd);
+  --edge: light-dark(#7b8794, #718096);
+  --main: light-dark(#0f5a4e, #7fdcc0);
+  --noted: light-dark(#fff0d0, #3b2d12);
+  --noted-edge: light-dark(#b26a00, #ffb454);
+  --padding: 14px;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    17px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 1440px;
+  margin: auto;
+  padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 32px);
+}
+h1 {
+  font-size: clamp(28px, 5vw, 42px);
+  line-height: 1.1;
+  margin: 0 0 10px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 17px;
+  margin: 0;
+}
+p {
+  margin: 0;
+}
+a {
+  color: inherit;
+}
+#lead,
+#privacy,
+footer p {
+  max-width: 46em;
+  text-wrap: pretty;
+}
+#privacy {
+  margin: 6px 0 22px;
+}
+code {
+  font: 0.92em ui-monospace, Menlo, Consolas, monospace;
+}
+
+#settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+button,
+select {
+  font: inherit;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+}
+/* Browsers put their own arrow against the border. */
+select {
+  appearance: none;
+  padding-right: 34px;
+  background:
+    linear-gradient(45deg, transparent 50%, currentColor 50%) right 18px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) right 12px center / 6px 6px no-repeat,
+    var(--panel);
+}
+button {
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled {
+  color: var(--soft);
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid var(--main);
+  outline-offset: 2px;
+}
+
+#panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+.bar button {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+#status {
+  color: var(--soft);
+  font-size: 15px;
+  line-height: 1.3;
+}
+#source,
+#result {
+  display: block;
+  width: 100%;
+  height: max(340px, 62vh);
+  margin: 0;
+  padding: var(--padding);
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font:
+    13px/1.55 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  tab-size: 4;
+  white-space: pre;
+  resize: none;
+}
+/* The lines of a log are easier to follow without wrapping, and a statement is easier to read whole. */
+#result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#result > * {
+  display: block;
+}
+#result > * + * {
+  margin-top: 0.8em;
+}
+/* The bar at the left is for who does not see the color. */
+#result > mark {
+  margin-left: -8px;
+  padding-left: 4px;
+  border-left: 4px solid var(--noted-edge);
+  background: var(--noted);
+  color: inherit;
+}
+footer {
+  margin-top: 22px;
+  color: var(--soft);
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  #panes {
+    grid-template-columns: 1fr;
+  }
+  #source,
+  #result {
+    height: 40vh;
+  }
+}
+/* Safari on a phone makes the page larger when a text smaller than this gets the focus. */
+@media (pointer: coarse) {
+  #source {
+    font-size: 16px;
+  }
+}
