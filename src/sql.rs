@@ -161,7 +161,7 @@ pub fn continues_after_gap(sql: &str, line: &str) -> bool {
 
 /// Is this line part of the statement of the line before it?
 pub fn continues_sql(line: &str) -> bool {
-    is_indented(line) && !is_stack_frame(line) || is_piece_of_sql(line)
+    is_indented(line) && !is_of_runtime(line) || is_piece_of_sql(line)
 }
 
 pub fn is_indented(line: &str) -> bool {
@@ -171,7 +171,7 @@ pub fn is_indented(line: &str) -> bool {
 /// Does this line look like SQL by itself, wherever it is?
 pub fn is_piece_of_sql(line: &str) -> bool {
     let text = line.trim_start();
-    let has_mark = text.starts_with(['(', ')', ',']) && !is_stack_frame(line) || text.starts_with("-- ");
+    let has_mark = text.starts_with(['(', ')', ',']) && !is_of_runtime(line) || text.starts_with("-- ");
     has_mark || starts_with_inner_word(text) || looks_like_sql(text) || is_indented_piece(line)
 }
 
@@ -181,13 +181,19 @@ fn is_indented_piece(line: &str) -> bool {
     is_indented(line) && (has_operator || (starts_with_word(text, INDENTED_WORDS) && !is_sentence(text)))
 }
 
-/// `    at Query.run (/app/query.js:50:12)`, which is written after a statement and not `AT TIME ZONE 'UTC'`, or
-/// `    (ecto 3.13.3) lib/ecto/repo.ex:19: Ecto.Repo.all/3`.
-fn is_stack_frame(line: &str) -> bool {
+/// Did the language write this line, and not the logger? `    at Query.run (/app/query.js:50:12)`, which is not
+/// `AT TIME ZONE 'UTC'`, or `    (ecto 3.13.3) lib/ecto/repo.ex:19: Ecto.Repo.all/3`.
+fn is_of_runtime(line: &str) -> bool {
     let line = line.trim_start();
     let place = line.strip_prefix("at ");
     let is_elixir = line.starts_with('(') && [".ex:", ".erl:"].iter().any(|file| line.contains(file));
-    is_elixir || place.is_some_and(|place| !starts_with_word(place, &["time"]))
+    is_elixir || is_node_warning(line) || place.is_some_and(|place| !starts_with_word(place, &["time"]))
+}
+
+/// Node.js writes its own warnings in the log, whatever logger the program has: `(node:5196) Warning: ...`, and then
+/// ``(Use `node --trace-warnings ...` to show where the warning was created)``.
+fn is_node_warning(line: &str) -> bool {
+    line.starts_with("(node:") || line.starts_with("(Use `")
 }
 
 pub fn starts_with_inner_word(text: &str) -> bool {
