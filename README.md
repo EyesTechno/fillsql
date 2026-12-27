@@ -179,7 +179,8 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - Values that the log only describes, such as `<16 bytes of binary data>`, stay as a place with a comment.
 - A number in quotes is a text for the database. PostgreSQL logs write all values like that, and it understands them.
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
-- Text that someone wrote just after a statement, without an empty line, can look like part of it.
+- Text that someone wrote just after a statement, without an empty line, can look like part of it. So can a stack trace of Python or PHP that comes right after a statement without `;`.
+- Old logs of Symfony 2.0, with their values as `([5])`, and statements with a word that the terminal cut in two are printed as they are, without a comment.
 - `print_r` writes a null, a false and an empty text in the same way: they stay as a place with a comment. And `dump` writes a tab as `\t`, so in a value it stays as those two letters.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`, have the texts without quotes. `fillsql` puts them, but a text that looks like SQL can end in the wrong place, so there is always a comment. If a row has more values than columns, because of a comma, the texts stay without quotes.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
