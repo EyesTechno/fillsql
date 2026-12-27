@@ -468,6 +468,8 @@ Executed (default): UPDATE `t` SET `a`=?,`b`=? WHERE `c` = ?; null, {"d":[1]}, 3
   sequelize:sql:mysql Executing (default): INSERT INTO `t` (`a`) VALUES (?); "2017-12-24 00:00:00" +0ms
   sequelize:sql:mysql Executed (default): INSERT INTO `t` (`a`) VALUES (?); "2017-12-24 00:00:00" +12ms
 Executing (default): INSERT INTO t (a) VALUES ($1);
+Executing (default): SELECT 'a { b: c' AS a, 2 AS b; { plain: false,
+  raw: false }
 "#,
         "\
 SELECT 1+1 AS result;
@@ -477,6 +479,7 @@ INSERT INTO `t` (`a`) VALUES ('2017-12-24 00:00:00');
 -- fillsql: the log has no values for this statement, which needs 1
 -- fillsql: it changes data, so it is a comment until you have checked it
 -- INSERT INTO t (a) VALUES ($1);
+SELECT 'a { b: c' AS a, 2 AS b;
 ",
     );
 }
@@ -673,6 +676,21 @@ fn efcore_with_its_other_messages() {
     {
         check(&format!("{header}\nIF @@ERROR <> 0 SET NOEXEC ON\n{message}\n"), "IF @@ERROR <> 0 SET NOEXEC ON;\n");
     }
+}
+
+#[test]
+fn efcore_with_the_formats_of_serilog() {
+    check(
+        "\
+[ERRO] db.ef: Failed executing DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT 1
+[DEBG] app: Ready in 3ms
+[15:09:34.595  ERR][]: Failed executing DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT TOP(1) [a].[Id]
+FROM [Accounts] AS [a]  Microsoft.EntityFrameworkCore.Database.Command
+",
+        "SELECT 1;\nSELECT TOP(1) [a].[Id]\nFROM [Accounts] AS [a];\n",
+    );
 }
 
 #[test]
