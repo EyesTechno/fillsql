@@ -135,24 +135,29 @@ MySQL and MariaDB need `\\` where the other databases need `\`. `fillsql` writes
 
 ## How well it works
 
-I collected logs that people pasted in GitHub issues, and wrote a separate checker in Python to say what the result should be. These are the first results with logs that I had not looked at. When the two did not agree, I read the log to see which one was wrong.
+I collected logs that people pasted in GitHub issues, and in the fourth sample also in pull requests, and wrote a separate checker in Python to say what the result should be. These are the first results with logs that I had not looked at. When the two did not agree, I read the log to see which one was wrong.
 
 | Sample | Statements with values | Filled correctly | Not filled, or incomplete | Wrong without a comment |
 | --- | --- | --- | --- | --- |
 | First | 1,047 | 1,035 | 10 | 2 |
 | Second, after fixing what the first one showed | 583 | 568 | 9 | 6 |
 | Third, after fixing what the second one showed | 439 | 435 | 4 | 0 |
+| Fourth, after fixing what the third one showed | 588 | 550 | 38 | 0 |
 
-Five of the six wrong ones of the second sample were binary values of Entity Framework Core, written as texts. Most of the logs are from MyBatis, Hibernate, Rails, TypeORM and Entity Framework Core. The second sample had only a few from Hibernate, TypeORM and Prisma. In the third, 347 of the 439 are from Rails, and none from Hibernate or Prisma.
+Five of the six wrong ones of the second sample were binary values of Entity Framework Core, written as texts. Most of the logs are from MyBatis, Hibernate, Rails, TypeORM and Entity Framework Core. The second sample had only a few from Hibernate, TypeORM and Prisma. In the third, 347 of the 439 are from Rails, and none from Hibernate or Prisma. In the fourth, most are from Rails, Hibernate, MyBatis and SQLAlchemy, and most of the 38 have a value that the log cuts or only describes, such as `[...]` of Doctrine or `java.io.ByteArrayInputStream@1b2c3d` of MyBatis.
 
-In the third sample I also checked the statements without values, and there the result was bad:
+Since the third sample I also check the statements without values, and there the first result was bad:
 
-| Third sample | Statements | Right | With a comment | Not printed | Wrong without a comment |
+| Sample | Statements | Right | With a comment | Not printed | Wrong without a comment |
 | --- | --- | --- | --- | --- | --- |
-| They need no values | 3,246 | 1,257 | 132 | 1,796 | 61 |
-| They need values that the log does not have | 1,701 | 3 | 931 | 767 | 0 |
+| Third, they need no values | 3,246 | 1,257 | 132 | 1,796 | 61 |
+| Third, they need values that the log does not have | 1,701 | 3 | 931 | 767 | 0 |
+| Fourth, they need no values | 5,933 | 4,944 | 796 | 0 | 193 |
+| Fourth, they need values that the log does not have | 922 | 0 | 921 | 1 | 0 |
 
-Almost all of the ones that were not printed are in two forms that `fillsql` did not know: `prisma:query SELECT ...` and `LOG:  statement: ...` of PostgreSQL. The 61 had the next line of the log at their end, such as `(0.3ms)  COMMIT` of Rails, or a word that the terminal had cut in two. I fix what each sample shows, so none of these logs count as new any more.
+Almost all of the ones that were not printed in the third are in two forms that `fillsql` did not know: `prisma:query SELECT ...` and `LOG:  statement: ...` of PostgreSQL. The 61 had the next line of the log at their end, such as `(0.3ms)  COMMIT` of Rails, or a word that the terminal had cut in two.
+
+Of the 193 of the fourth, 174 are in one log of PostgreSQL in journald, and had lost all their lines but the first. Most of the others had text of the logger at their end, or a word that the terminal had cut in two. I fix what each sample shows, so none of these logs count as new any more.
 
 Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments inside the values:
 
