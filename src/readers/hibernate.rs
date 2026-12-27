@@ -1,7 +1,8 @@
+use super::bound::{java_date, open_statement, Binding, Open, Source};
 use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
-use crate::sql::{self, continues_sql, looks_like_sql};
-use crate::value::{is_number, Doubt, Statement, Value, Values};
+use crate::sql::{continues_sql, looks_like_sql};
+use crate::value::{is_number, Doubt, Statement, Value};
 
 /// ```text
 /// DEBUG [main] org.hibernate.SQL : select * from users where id = ?
@@ -18,29 +19,6 @@ pub struct Hibernate {
     unfinished: Option<(String, String)>,
     /// The last statement that ended, to know its copy.
     last_text: Option<(String, Source)>,
-}
-
-/// A statement that waits for its values.
-struct Open {
-    thread: String,
-    source: Source,
-    sql: String,
-    values: Vec<Value>,
-    has_run: bool,
-    /// The thread of its first value.
-    binder: Option<String>,
-    doubt: Option<Doubt>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Source {
-    Logger,
-    Console,
-}
-
-struct Binding {
-    position: usize,
-    value: Value,
 }
 
 const LOGGERS: &[&str] = &["org.hibernate.SQL", "o.h.SQL", "o.hibernate.SQL", "org.hib.SQL"];
@@ -67,7 +45,8 @@ impl Reader for Hibernate {
         if let Some((thread, source, sql)) = start_of_statement(line) {
             let mut finished: Vec<Statement> = self.end_statement().into_iter().collect();
             if sql.trim().is_empty() || looks_like_sql(sql) {
-                finished.extend(self.open_statement(thread, source, sql));
+                finished.extend(open_statement(&mut self.open, thread, source, sql));
+                self.is_in_statement = true;
             }
             return finished;
         }
@@ -78,7 +57,7 @@ impl Reader for Hibernate {
         // The driver of SQLite prints each statement again, with its time.
         let is_copy = has_time_taken(&line.text) && looks_like_sql(&line.text);
         if (continues_sql(&line.text) || is_first_line) && !line.starts_entry() && !is_copy {
-            self.go_on(&line.text);
+            self.open.iter_mut().last().into_iter().for_each(|open| open.add_line(&line.text));
             return Vec::new();
         }
         self.end_statement().into_iter().collect()
@@ -101,35 +80,6 @@ impl Reader for Hibernate {
 }
 
 impl Hibernate {
-    /// The statement of this thread before this one will not get more values.
-    fn open_statement(&mut self, thread: String, source: Source, sql: &str) -> Option<Statement> {
-        let before = self.open.iter().position(|open| open.thread == thread && open.source == source);
-        let finished = before.and_then(|at| self.open.remove(at).finished());
-        // Without the names of the threads, the values that come now can be those of the statement before.
-        let has_no_values = |before: &Statement| before.values == Values::Ordered(Vec::new());
-        let is_mixed = thread.is_empty() && finished.as_ref().is_some_and(has_no_values);
-        self.open.push(Open {
-            thread,
-            source,
-            sql: sql.trim().to_string(),
-            values: Vec::new(),
-            has_run: false,
-            binder: None,
-            doubt: is_mixed.then_some(Doubt::Mixed),
-        });
-        self.is_in_statement = true;
-        finished
-    }
-
-    fn go_on(&mut self, text: &str) {
-        if let Some(open) = self.open.last_mut() {
-            if !open.sql.is_empty() {
-                open.sql.push('\n');
-            }
-            open.sql.push_str(text);
-        }
-    }
-
     /// The newest statement has all its text. If it is the copy of another one, only one of them stays.
     fn end_statement(&mut self) -> Option<Statement> {
         if !std::mem::take(&mut self.is_in_statement) {
@@ -164,48 +114,6 @@ impl Hibernate {
         let own = self.open.iter().rposition(is_own);
         let at = own.or_else(|| self.open.iter().rposition(|open| open.source == Source::Console))?;
         self.open[at].bind(thread, binding)
-    }
-}
-
-impl Open {
-    fn places(&self) -> usize {
-        sql::count_places(&sql::split(&self.sql, &Values::Ordered(Vec::new())))
-    }
-
-    /// Returns the statement when it has its last value. A batch then starts again with the first one.
-    fn bind(&mut self, thread: String, binding: Binding) -> Option<Statement> {
-        let places = self.places();
-        if *self.binder.get_or_insert_with(|| thread.clone()) != thread {
-            self.doubt.get_or_insert(Doubt::Mixed);
-        }
-        if self.has_run && binding.position == 0 {
-            self.values.clear();
-            self.has_run = false;
-        }
-        if self.values.len() <= binding.position {
-            self.values.resize(binding.position + 1, Value::Missing);
-        }
-        self.values[binding.position] = binding.value;
-        self.has_run = binding.position + 1 == places;
-        self.has_run.then(|| self.statement(places))
-    }
-
-    fn statement(&self, places: usize) -> Statement {
-        if self.values.is_empty() {
-            // Without values, it does not matter whose they are.
-            let doubt = self.doubt.filter(|doubt| *doubt != Doubt::Mixed);
-            return Statement::without_values(&self.sql).with_doubt(doubt);
-        }
-        let mut values = self.values.clone();
-        if values.len() < places {
-            values.resize(places, Value::Missing);
-        }
-        Statement::new(&self.sql, Values::Ordered(values)).with_doubt(self.doubt)
-    }
-
-    fn finished(self) -> Option<Statement> {
-        let is_empty = self.sql.trim().is_empty();
-        (!self.has_run && !is_empty).then(|| self.statement(self.places()))
     }
 }
 
@@ -267,17 +175,4 @@ fn typed_value(kind: &str, text: &str) -> Value {
         return Value::Missing;
     }
     Value::Text(java_date(text).unwrap_or_else(|| text.to_string()))
-}
-
-const MONTHS: &[&str] = &["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/// `Thu May 24 17:00:30 CST 2018`, which databases do not read, is `2018-05-24 17:00:30`.
-fn java_date(text: &str) -> Option<String> {
-    let words: Vec<&str> = text.split(' ').collect();
-    let [_, month, day, time, _, year] = words[..] else {
-        return None;
-    };
-    let month = MONTHS.iter().position(|name| *name == month)? + 1;
-    let is_date = time.len() == 8 && time.contains(':') && year.parse::<u16>().is_ok() && day.parse::<u8>().is_ok();
-    is_date.then(|| format!("{year}-{month:02}-{day} {time}"))
 }

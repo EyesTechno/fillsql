@@ -4,6 +4,7 @@ use crate::line::Line;
 use crate::sql::is_message;
 use crate::value::{Doubt, Statement};
 
+mod bound;
 mod datasource_proxy;
 mod django;
 mod doctrine;
@@ -24,6 +25,7 @@ mod postgres;
 mod query_log;
 mod rails;
 mod sequelize;
+mod spring_jdbc;
 mod sqlalchemy;
 mod waiting;
 
@@ -57,6 +59,7 @@ impl Readers {
     pub fn new() -> Readers {
         let readers: Vec<Box<dyn Reader>> = vec![
             Box::<hibernate::Hibernate>::default(),
+            Box::<spring_jdbc::SpringJdbc>::default(),
             Box::<mybatis::MyBatis>::default(),
             Box::<sqlalchemy::SqlAlchemy>::default(),
             Box::new(Marked::new(&rails::RAILS)),
