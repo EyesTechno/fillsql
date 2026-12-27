@@ -123,11 +123,30 @@ fn python_date(inside: &str) -> Option<String> {
 
 fn map_value(pairs: &[(Node, Node)], source: String) -> Value {
     let is_json = source.trim_start_matches(['{', ' ', '\n']).starts_with(['"', '}']);
-    match node_buffer(pairs) {
-        Some(bytes) => Value::Bytes(bytes),
+    if let Some(bytes) = node_buffer(pairs) {
+        return Value::Bytes(bytes);
+    }
+    match php_object(pairs) {
+        Some(date) => Value::Text(date),
         None if is_json => Value::Text(source),
         None => Value::Missing,
     }
+}
+
+/// A `DateTime` of PHP: `{"date":"2024-01-02 03:04:05.000000","timezone_type":3,"timezone":"UTC"}`.
+fn php_object(pairs: &[(Node, Node)]) -> Option<String> {
+    let [(date, Node::Text(value)), (zone, _), _] = pairs else {
+        return None;
+    };
+    let is_date = date.name() == Some("date") && zone.name() == Some("timezone_type");
+    is_date.then(|| php_date(value)).flatten()
+}
+
+/// Laravel sends `2024-01-02 03:04:05.0 UTC (+00:00)` to the database as `2024-01-02 03:04:05`.
+pub fn php_date(text: &str) -> Option<String> {
+    let date = text.get(.."2024-01-02 03:04:05".len())?;
+    let is_date = date.chars().all(|letter| letter.is_ascii_digit() || "-: ".contains(letter));
+    is_date.then(|| date.to_string())
 }
 
 /// A `Buffer` of Node.js: `{"type":"Buffer","data":[1,2]}`.
