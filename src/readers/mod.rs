@@ -9,6 +9,8 @@ mod efcore;
 mod gorm;
 mod hibernate;
 mod jooq;
+mod knex;
+mod logfmt;
 mod marked;
 mod monolog;
 mod mybatis;
@@ -16,6 +18,7 @@ mod p6spy;
 mod params;
 mod postgres;
 mod rails;
+mod sequelize;
 mod sqlalchemy;
 mod waiting;
 
@@ -56,6 +59,9 @@ impl Readers {
             Box::new(Marked::new(&p6spy::P6SPY_LINES)),
             Box::<jooq::Jooq>::default(),
             Box::<params::Params>::default(),
+            Box::new(Marked::new(&sequelize::SEQUELIZE)),
+            Box::<knex::Knex>::default(),
+            Box::<logfmt::Logfmt>::default(),
             Box::<efcore::EfCore>::default(),
             Box::<postgres::Postgres>::default(),
         ];

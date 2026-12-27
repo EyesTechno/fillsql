@@ -1,7 +1,24 @@
 //! Takes the values of a statement out of what a program has printed: a list, or an object with a key for each one.
 
 use crate::literal::Node;
-use crate::value::Values;
+use crate::sql::looks_like_sql;
+use crate::value::{Statement, Values};
+
+const VALUE_KEYS: &[&str] = &["bindings", "params", "parameters", "args", "values"];
+
+/// The statement of an object that has it in `sql`, with its values in another key.
+pub fn statement_of(pairs: Vec<(Node, Node)>) -> Option<Statement> {
+    let mut sql = None;
+    let mut values = Values::Ordered(Vec::new());
+    for (key, value) in pairs {
+        match (key.into_name()?.as_str(), value) {
+            ("sql", Node::Text(text)) => sql = Some(text),
+            (key, value) if VALUE_KEYS.contains(&key) => values = values_of(value).unwrap_or(values),
+            _ => {}
+        }
+    }
+    sql.filter(|sql| looks_like_sql(sql)).map(|sql| Statement::new(&sql, values))
+}
 
 pub fn values_of(node: Node) -> Option<Values> {
     match node {

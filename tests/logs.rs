@@ -451,6 +451,93 @@ fn laravel_with_a_listener() {
 }
 
 #[test]
+fn sequelize() {
+    check(
+        r#"Executing (default): SELECT 1+1 AS result
+Executing (4c95632a-e04e-4156-adee-9b66d276f143): SELECT * FROM "t" WHERE "a" = $1 AND "b" = $2; "x; y", 5
+Executed (default): UPDATE `t` SET `a`=?,`b`=? WHERE `c` = ?; null, {"d":[1]}, 3 Elapsed time: 4ms
+  sequelize:sql:mysql Executing (default): INSERT INTO `t` (`a`) VALUES (?); "2017-12-24 00:00:00" +0ms
+  sequelize:sql:mysql Executed (default): INSERT INTO `t` (`a`) VALUES (?); "2017-12-24 00:00:00" +12ms
+Executing (default): INSERT INTO t (a) VALUES ($1);
+"#,
+        "\
+SELECT 1+1 AS result;
+SELECT * FROM \"t\" WHERE \"a\" = 'x; y' AND \"b\" = 5;
+UPDATE `t` SET `a`=NULL,`b`='{\"d\":[1]}' WHERE `c` = 3;
+INSERT INTO `t` (`a`) VALUES ('2017-12-24 00:00:00');
+-- fillsql: the log has no values for this statement, which needs 1
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- INSERT INTO t (a) VALUES ($1);
+",
+    );
+}
+
+#[test]
+fn knex() {
+    check(
+        "\
+query: {
+  method: 'select',
+  options: {},
+  bindings: [
+    'it\\'s', 5
+  ],
+  output: [Function: output],
+  sql: 'select *\\n' +
+    'from `t` where `a` = ? limit ?'
+}
+_query: { sql: 'SAVEPOINT trx3;', bindings: undefined }
+query: { sql: 'DROP TABLE \"t\"', bindings: [] }
+",
+        "select *\nfrom `t` where `a` = 'it''s' limit 5;\nDROP TABLE \"t\";\n",
+    );
+}
+
+#[test]
+fn knex_with_debug() {
+    check(
+        "\
+2021-08-20T03:18:24.427Z knex:query BEGIN; trx28575
+2021-08-20T03:18:24.427Z knex:bindings undefined trx28575
+2021-08-20T03:18:24.428Z knex:query update `t` set `a` = ? where `b` = ? trx28575
+2021-08-20T03:18:24.428Z knex:bindings [ 'x', 2 ] trx28575
+  knex:query select 1 undefined +3ms
+  knex:tx trx2: releasing connection +0ms
+",
+        "update `t` set `a` = 'x' where `b` = 2;\nselect 1;\n",
+    );
+}
+
+#[test]
+fn pgx() {
+    check(
+        r#"6:27PM INF Query args=["it's",42,null] commandTag="SELECT 1" module=pgx pid=373 sql="-- name: Get :one\nselect \"a\" from t where b = $1 and c = $2 and d = $3"
+6:28PM INF Query args=["ab (truncated 90 bytes)",{"Name":"x"}] module=pgx sql="select $1, $2"
+time=2024-04-10T04:22:42.594+05:30 level=INFO msg=Query sql="select $1" args="[<nil>]"
+"#,
+        "\
+-- name: Get :one
+select \"a\" from t where b = 'it''s' and c = 42 and d = NULL;
+-- fillsql: the log does not show 2 of the values
+select ?, ?;
+-- fillsql: the log has no values for this statement, which needs 1
+select $1;
+",
+    );
+}
+
+#[test]
+fn sqlx() {
+    check(
+        r#"[2024-04-15T06:32:15Z DEBUG sqlx::query] summary="PRAGMA foreign_keys = ON; …" db.statement="\n\nPRAGMA foreign_keys = ON;\n" rows_affected=0
+[2024-04-15T06:32:15Z DEBUG sqlx::query] summary="SELECT a FROM t …" db.statement="\n\nSELECT\n  a\nFROM t\n" rows_affected=0
+[2024-04-15T06:32:15Z DEBUG sqlx::query] summary="SELECT 1" db.statement="" rows_affected=0
+"#,
+        "SELECT\n  a\nFROM t;\nSELECT 1;\n",
+    );
+}
+
+#[test]
 fn p6spy() {
     check(
         "\

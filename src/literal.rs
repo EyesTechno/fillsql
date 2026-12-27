@@ -56,6 +56,11 @@ impl Node {
     }
 }
 
+/// Is it a number or one of the words of JSON?
+pub fn is_plain(text: &str) -> bool {
+    is_number(text) || ["null", "true", "false", "undefined"].contains(&text)
+}
+
 fn bare_value(text: &str) -> Value {
     match text {
         "null" | "None" | "nil" | "NULL" | "undefined" => return Value::Null,
@@ -141,7 +146,7 @@ impl<'a> Reader<'a> {
             '[' => self.list(']').map(Node::List),
             '(' => self.list(')').map(Node::Tuple),
             '{' => self.map(),
-            '\'' | '"' => self.quoted().map(Node::Text),
+            '\'' | '"' => self.joined().map(Node::Text),
             // Python 2: `u'abc'`.
             'u' if rest[1..].starts_with(['\'', '"']) => {
                 self.at += 1;
@@ -184,6 +189,19 @@ impl<'a> Reader<'a> {
             }
         }
         Some(Node::Map(pairs, self.text[start..self.at].to_string()))
+    }
+
+    /// Node.js writes a text with line breaks as `'one\n' +` and `'two'` in the next line.
+    fn joined(&mut self) -> Option<String> {
+        let mut text = self.quoted()?;
+        loop {
+            let end = self.at;
+            if !self.takes('+') || !self.rest().starts_with(['\'', '"']) {
+                self.at = end;
+                return Some(text);
+            }
+            text += &self.quoted()?;
+        }
     }
 
     fn quoted(&mut self) -> Option<String> {
@@ -312,6 +330,12 @@ mod tests {
         assert_eq!(values(r#"[1,"a\"b",null,true,{"k":[1]}]"#), expected);
         assert_eq!(values(r#"["\ud83d\ude00\u00e9"]"#), [text("😀é")]);
         assert_eq!(values(r#"[{"type":"Buffer","data":[222,173]}]"#), [Value::Bytes(vec![222, 173])]);
+    }
+
+    #[test]
+    fn joins_a_text_that_goes_on_in_the_next_line() {
+        assert_eq!(values("[ 'one\\n' +\n    'two', 3 ]"), [text("one\ntwo"), bare("3")]);
+        assert_eq!(read("'one' +"), Some((Node::Text("one".to_string()), " +")));
     }
 
     #[test]
