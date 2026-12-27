@@ -8,12 +8,15 @@ use crate::value::{Statement, Value, Values};
 pub const RAILS: Format = Format {
     after_mark,
     whole: |text| whole(text).into_iter().collect(),
-    without_end: Statement::without_values,
+    without_end: |sql| statement(sql, Vec::new()),
     has_end_mark: false,
 };
 
 const AFTER_TIME: &str = "ms) ";
 const VALUES_START: &str = " [[";
+
+/// With SQL Server, the values are in the statement too: `EXEC sp_executesql N'SELECT ... = @0', N'@0 int', @0 = 1`.
+const WITH_VALUES: &str = "EXEC sp_executesql ";
 
 /// `SELECT 1` in `User Load (0.3ms)  SELECT 1`. It is not always a statement: `(0.1ms)  COMMIT`.
 fn after_mark(text: &str) -> Option<&str> {
@@ -31,8 +34,15 @@ fn whole(sql: &str) -> Option<Statement> {
             return None;
         };
         let values: Option<Vec<Value>> = pairs.into_iter().map(value_of_pair).collect();
-        Some(Statement::new(&sql[..at], Values::Ordered(values?)))
+        Some(Statement { is_end_known: true, ..statement(&sql[..at], values?) })
     })
+}
+
+fn statement(sql: &str, values: Vec<Value>) -> Statement {
+    if sql.trim_start().starts_with(WITH_VALUES) {
+        return Statement::in_place(sql);
+    }
+    Statement { values: Values::Ordered(values), ..Statement::without_values(sql) }
 }
 
 fn value_of_pair(pair: Node) -> Option<Value> {

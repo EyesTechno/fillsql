@@ -21,6 +21,8 @@ enum Style {
     Dollar,
     /// `:1`
     Colon,
+    /// `:a1`, which Rails writes for Oracle
+    ColonLetter,
     /// `@0`, which TypeORM writes for SQL Server and counts from 0
     At,
     /// `:name` or `@name`
@@ -36,7 +38,8 @@ impl Style {
     }
 }
 
-const ORDERED_STYLES: [Style; 5] = [Style::Dollar, Style::Question, Style::Percent, Style::Colon, Style::At];
+const ORDERED_STYLES: [Style; 6] =
+    [Style::Dollar, Style::Question, Style::Percent, Style::Colon, Style::ColonLetter, Style::At];
 
 const FIRST_WORDS: &[&str] = &[
     "select", "insert", "update", "delete", "with", "merge", "replace", "create", "alter", "drop", "truncate", "call",
@@ -332,9 +335,10 @@ impl<'a> Splitter<'a> {
         match self.style {
             Style::Question if rest.starts_with('?') && !is_json_operator(rest) => Some((1, self.next_place())),
             Style::Percent if rest.starts_with("%s") => Some((2, self.next_place())),
-            Style::Dollar => numbered_place(rest, '$', 1),
-            Style::Colon => numbered_place(rest, ':', 1),
-            Style::At => numbered_place(rest, '@', 0),
+            Style::Dollar => numbered_place(rest, "$", 1),
+            Style::Colon => numbered_place(rest, ":", 1),
+            Style::ColonLetter => numbered_place(rest, ":a", 1),
+            Style::At => numbered_place(rest, "@", 0),
             Style::Named => named_place(rest, is_known),
             Style::PercentNamed => percent_place(rest, is_known),
             _ => None,
@@ -347,12 +351,12 @@ impl<'a> Splitter<'a> {
     }
 }
 
-/// `$1`, `:1` or `@0`.
-fn numbered_place<'a>(rest: &str, mark: char, first: usize) -> Option<(usize, Piece<'a>)> {
+/// `$1`, `:1`, `:a1` or `@0`.
+fn numbered_place<'a>(rest: &str, mark: &str, first: usize) -> Option<(usize, Piece<'a>)> {
     let digits = rest.strip_prefix(mark)?;
     let length = digits.find(|letter: char| !letter.is_ascii_digit()).unwrap_or(digits.len());
     let number: usize = digits[..length].parse().ok()?;
-    Some((1 + length, Piece::Number(number.checked_sub(first)?)))
+    Some((mark.len() + length, Piece::Number(number.checked_sub(first)?)))
 }
 
 /// `:name` or `@name`, if the log has a value with that name.
