@@ -33,6 +33,8 @@ struct Parameter {
 
 const COMMAND: &str = "DbCommand (";
 const BEFORE_RUN: &str = "Executing DbCommand [";
+/// Some formats of Serilog write the name of the logger at the end, after the statement.
+const LOGGER: &str = "Microsoft.EntityFrameworkCore.Database.Command";
 const VALUES_START: &str = "[Parameters=[";
 const VALUES_END: &str = "], CommandType='";
 
@@ -124,6 +126,8 @@ impl Command {
     }
 
     fn statement(self) -> Option<Statement> {
+        let sql = self.sql.trim();
+        let sql = sql.strip_suffix(LOGGER).unwrap_or(sql).trim_end();
         let is_statement =
             without_first_comments(&self.sql).starts_with(|first: char| first.is_alphabetic() || "(/[".contains(first));
         let has_bit = has_numeric_booleans(&self.sql, &self.parameters);
@@ -142,7 +146,7 @@ impl Command {
         // The values come before the statement, so they do not say that it is whole.
         is_statement.then(|| Statement {
             is_end_known: false,
-            ..Statement::new(self.sql.trim(), Values::Named(values.collect())).with_doubt(self.doubt)
+            ..Statement::new(sql, Values::Named(values.collect())).with_doubt(self.doubt)
         })
     }
 }

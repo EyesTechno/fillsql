@@ -32,6 +32,7 @@ const LEVELS: &[&str] = &[
     "wrn",
     "err",
     "fail",
+    "debg",
     "crit",
     "vrb",
     "trc",

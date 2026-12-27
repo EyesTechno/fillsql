@@ -23,7 +23,18 @@ fn after_mark(text: &str) -> Option<&str> {
     let (connection, sql) = rest.split_once("): ")?;
     let is_connection = !connection.contains(char::is_whitespace);
     let has_only_a_name = !before.ends_with(char::is_alphanumeric);
-    (is_connection && has_only_a_name).then_some(sql)
+    (is_connection && has_only_a_name).then_some(without_options(sql))
+}
+
+/// Some loggers print the options of the query too: `SELECT 1; { plain: false,`. The values are JSON, with quotes around
+/// each name.
+fn without_options(text: &str) -> &str {
+    let is_name = |name: &str| !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphabetic());
+    let starts_options = |rest: &str| rest.split_once(": ").is_some_and(|(name, _)| is_name(name));
+    let is_in_text = |at: usize| text[..at].matches('\'').count() % 2 == 1;
+    let mut starts = text.match_indices(" { ");
+    let start = starts.find(|(at, brace)| !is_in_text(*at) && starts_options(&text[at + brace.len()..]));
+    start.map_or(text, |(at, _)| &text[..at])
 }
 
 fn whole(text: &str) -> Option<Statement> {
