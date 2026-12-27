@@ -52,6 +52,8 @@ pub enum Doubt {
     LogCut,
     /// The log says that it has only the start of some values.
     CutValues,
+    /// The log has the texts in the statement without quotes, and their ends are only a guess.
+    Unquoted,
 }
 
 /// A statement as the log has it, and its values.

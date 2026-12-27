@@ -64,7 +64,7 @@ You do not have to say which one it is, and one log can have several.
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
 | Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
-| Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, and `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener |
+| Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener, and the errors, `(Connection: mysql, SQL: select ...)` |
 | pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |
 | sqlx (Rust) | `sqlx::query ... db.statement="SELECT ..."`, which has no values |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
@@ -166,7 +166,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
 - `print_r` writes a null, a false and an empty text in the same way: they stay as a place with a comment. And `dump` writes a tab as `\t`, so in a value it stays as those two letters.
-- The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
+- The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`, have the texts without quotes. `fillsql` puts them, but a text that looks like SQL can end in the wrong place, so there is always a comment. If a row has more values than columns, because of a comma, the texts stay without quotes.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
 - With datasource-proxy, a text such as `42` looks like a number, because it writes no quotes. And a line with several different statements in one batch is not read.
 - The formats that you can write for P6Spy, other than its own ones.

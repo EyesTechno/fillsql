@@ -11,6 +11,7 @@ mod object;
 pub mod options;
 mod readers;
 mod sql;
+mod unquoted;
 mod value;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

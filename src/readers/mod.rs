@@ -11,6 +11,7 @@ mod gorm;
 mod hibernate;
 mod jooq;
 mod knex;
+mod laravel_error;
 mod logfmt;
 mod marked;
 mod monolog;
@@ -58,6 +59,7 @@ impl Readers {
             Box::new(Marked::new(&monolog::MONOLOG)),
             Box::new(Marked::new(&doctrine::DOCTRINE_ERROR)),
             Box::<query_log::QueryLog>::default(),
+            Box::new(Marked::new(&laravel_error::LARAVEL_ERROR)),
             Box::new(Marked::new(&datasource_proxy::DATASOURCE_PROXY)),
             Box::new(Marked::new(&p6spy::P6SPY)),
             Box::new(Marked::new(&p6spy::P6SPY_LINES)),
