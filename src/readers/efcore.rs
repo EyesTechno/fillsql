@@ -36,6 +36,33 @@ const BEFORE_RUN: &str = "Executing DbCommand [";
 const VALUES_START: &str = "[Parameters=[";
 const VALUES_END: &str = "], CommandType='";
 
+/// How the other messages of Entity Framework start. Without the header of a logger, they look like part of the
+/// statement before them.
+const OTHER_MESSAGES: &[&str] = &[
+    "Creating DbCommand for",
+    "Created DbCommand for",
+    "Initialized DbCommand for",
+    "A data reader ",
+    "Closing data reader ",
+    "Opening connection to",
+    "Opened connection to",
+    "Closing connection to",
+    "Closed connection to",
+    "Beginning transaction",
+    "Began transaction",
+    "Committing transaction",
+    "Committed transaction",
+    "Rolling back transaction",
+    "Rolled back transaction",
+    "Disposing transaction",
+    "Disposing connection to",
+    "Disposed connection to",
+    "Acquiring an exclusive lock ",
+    "Applying migration '",
+    "Reverting migration '",
+    "An exception occurred ",
+];
+
 /// Entity Framework writes `?` in place of the values, unless EnableSensitiveDataLogging is on.
 const HIDDEN: &str = "?";
 
@@ -83,7 +110,8 @@ impl Command {
         let has_margin = self.margin.is_some_and(|margin| margin > 0);
         let is_after_end = self.has_gap && !has_margin && !continues_after_gap(&self.sql, text);
         let is_left_of_margin = self.margin.is_some_and(|margin| margin_of(text) < margin);
-        !is_after_end && !is_left_of_margin && !is_exception(text)
+        let is_other_message = OTHER_MESSAGES.iter().any(|start| text.trim_start().starts_with(start));
+        !is_after_end && !is_left_of_margin && !is_other_message && !is_exception(text)
     }
 
     fn add(&mut self, text: &str) {

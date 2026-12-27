@@ -19,9 +19,10 @@ const VALUES_START: &str = " [[";
 
 impl Reader for Rails {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
-        if let Some(sql) = statement_after_time(&line.text) {
+        if let Some(sql) = after_time(&line.text) {
             let finished = self.finish();
-            return finished.into_iter().chain(self.go_on(sql.to_string())).collect();
+            let statement = looks_like_sql(sql).then(|| self.go_on(sql.to_string())).flatten();
+            return finished.into_iter().chain(statement).collect();
         }
         match self.sql.take() {
             Some(sql) if !line.starts_entry() && (is_piece_of_sql(&line.text) || needs_more(&sql)) => {
@@ -62,10 +63,11 @@ impl Rails {
     }
 }
 
-fn statement_after_time(text: &str) -> Option<&str> {
+/// `SELECT 1` in `User Load (0.3ms)  SELECT 1`. It is not always a statement: `(0.1ms)  COMMIT`.
+fn after_time(text: &str) -> Option<&str> {
     let (before, sql) = text.split_once(AFTER_TIME)?;
     let has_time = before.rsplit('(').next().is_some_and(|time| time.trim().parse::<f64>().is_ok());
-    (has_time && looks_like_sql(sql)).then_some(sql)
+    has_time.then_some(sql)
 }
 
 /// The values are the last thing in the line. A `[[` before them can be part of the statement.
