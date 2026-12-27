@@ -1,7 +1,7 @@
 //! Tells if a statement changes data, and looks for signs that it is only a part of what was sent. Half of a
 //! `SELECT` is a nuisance, but half of a `DELETE` can empty a table.
 
-use crate::sql::{looks_like_sql, quoted_length, word_length};
+use crate::sql::{continues_sql, looks_like_sql, quoted_length, word_length};
 
 /// Words that change something, wherever they are: `WITH old AS (DELETE FROM t ...) SELECT ...`.
 const CHANGE_WORDS: &[&str] = &[
@@ -64,6 +64,11 @@ pub fn needs_more(sql: &str) -> bool {
 /// Is the end of the statement inside a parenthesis?
 pub fn has_open_parenthesis(sql: &str) -> bool {
     readings(sql).iter().all(Tokens::has_open_parenthesis)
+}
+
+/// Can this line be the next one of the statement? If not, it is probably of another program that writes in the same log.
+pub fn goes_on_with(sql: &str, line: &str) -> bool {
+    line.trim().is_empty() || continues_sql(line) || needs_more(sql) || has_open_parenthesis(sql)
 }
 
 /// In MySQL `'it\'s'` is one text, and in other databases the text ends before the `s`. With both readings nobody has

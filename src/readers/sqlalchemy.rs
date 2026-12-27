@@ -1,4 +1,5 @@
 use super::{Reader, LONGEST_TEXT};
+use crate::change::goes_on_with;
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::sql::{continues_sql, looks_like_sql};
@@ -20,6 +21,8 @@ pub struct SqlAlchemy {
     /// A statement whose values had not come when the next one started.
     without_values: Option<Statement>,
     doubt: Option<Doubt>,
+    /// Where the first line that does not look like SQL starts.
+    strange_from: Option<usize>,
 }
 
 const LOGGER: &str = "sqlalchemy.engine";
@@ -88,6 +91,7 @@ impl SqlAlchemy {
         self.is_error = is_error;
         self.is_in_statement = true;
         self.doubt = None;
+        self.strange_from = None;
         finished.into_iter().collect()
     }
 
@@ -113,9 +117,9 @@ impl SqlAlchemy {
         if self.is_error && !self.is_closed_error() {
             self.sql = None;
         }
-        let doubt = self.doubt;
         let sql = self.take_sql()?;
-        let mut statement = Statement::without_values(without_text_after(&sql)).with_doubt(doubt);
+        let sql = without_text_after(&sql);
+        let mut statement = Statement::without_values(sql).with_doubt(self.doubt_of(sql));
         let names = names_of_places(&statement.sql);
         if !names.is_empty() {
             statement.values = Values::Named(names.into_iter().map(|name| (name, Value::Missing)).collect());
@@ -130,9 +134,17 @@ impl SqlAlchemy {
 
     fn go_on(&mut self, text: &str) {
         if let Some(sql) = &mut self.sql {
+            if !goes_on_with(sql, text) {
+                self.strange_from.get_or_insert(sql.len());
+            }
             sql.push('\n');
             sql.push_str(text);
         }
+    }
+
+    fn doubt_of(&self, sql: &str) -> Option<Doubt> {
+        let has_strange_lines = self.strange_from.is_some_and(|start| start < sql.len());
+        self.doubt.or(has_strange_lines.then_some(Doubt::Interrupted))
     }
 
     fn end_with(&mut self, values: &str) -> Vec<Statement> {
@@ -149,7 +161,7 @@ impl SqlAlchemy {
         // The engine writes the values after each statement, but not the names of the threads. An error has its own.
         let before = self.take_other_than(statements.first());
         let is_mixed = before.is_some() && !self.is_error;
-        let doubt = self.doubt.or(is_mixed.then_some(Doubt::Mixed));
+        let doubt = self.doubt_of(&sql).or(is_mixed.then_some(Doubt::Mixed));
         let statements = statements.into_iter().map(|statement| statement.with_doubt(doubt));
         before.into_iter().chain(statements).collect()
     }

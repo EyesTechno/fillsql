@@ -1,5 +1,5 @@
 use super::{Reader, LONGEST_TEXT};
-use crate::change::{has_open_parenthesis, needs_more};
+use crate::change::{goes_on_with, has_open_parenthesis, needs_more};
 use crate::line::Line;
 use crate::sql::{is_indented, is_piece_of_sql, looks_like_sql};
 use crate::value::{Doubt, Statement};
@@ -81,7 +81,12 @@ impl Reader for Marked {
             }
             Some(sql) if self.is_next_line(&sql, line) => {
                 if sql.len() < LONGEST_TEXT {
-                    return self.go_on(format!("{sql}\n{}", line.text));
+                    let is_strange = !goes_on_with(&sql, &line.text);
+                    let statements = self.go_on(format!("{sql}\n{}", line.text));
+                    if is_strange {
+                        self.doubt(Doubt::Interrupted);
+                    }
+                    return statements;
                 }
                 self.sql = Some(sql);
                 self.doubt(Doubt::Interrupted);

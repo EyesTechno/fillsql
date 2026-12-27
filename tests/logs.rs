@@ -1010,3 +1010,28 @@ FROM u;
 ",
     );
 }
+
+#[test]
+fn a_line_of_another_program_inside_a_statement_gives_a_warning() {
+    const NOTE: &str = "-- fillsql: is the statement complete? The log has other lines in the middle of it\n";
+    let alchemy = "INFO sqlalchemy.engine.Engine";
+    let logs = [
+        ("(0.001) SELECT a\nFROM t\n", "WHERE b = 7; args=(7,); alias=default\n".to_string()),
+        ("[debug] QUERY OK db=0.3ms\nSELECT a\nFROM t\n", "WHERE b = $1 [7]\n".to_string()),
+        (&format!("{alchemy} SELECT a\nFROM t\n"), format!("WHERE b = ?\n{alchemy} [raw sql] (7,)\n")),
+    ];
+    for (start, end) in logs {
+        check(&format!("{start}{end}"), "SELECT a\nFROM t\nWHERE b = 7;\n");
+        for other in ["Listening on port 3000", "GET /users 200 12ms", "    at Query.run (/app/query.js:50:12)"] {
+            let expected = format!("{NOTE}SELECT a\nFROM t\n{other}\nWHERE b = 7;\n");
+            check(&format!("{start}{other}\n{end}"), &expected);
+        }
+    }
+}
+
+#[test]
+fn a_named_window_is_part_of_the_statement() {
+    let sql = "SELECT rank() OVER w\nFROM t\nWINDOW w AS (ORDER BY a)";
+    check(&format!("(0.001) {sql}; args=(); alias=default\n"), &format!("{sql};\n"));
+    check(&format!("Executing (default): {sql}\n"), &format!("{sql};\n"));
+}
