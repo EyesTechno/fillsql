@@ -410,9 +410,11 @@ fn escaped_mark_length(rest: &str, style: Style) -> Option<usize> {
     rest.starts_with(mark).then_some(mark.len())
 }
 
-/// `data ?| array[...]` and `data ?& array[...]` in PostgreSQL. `? || '%'` joins texts.
+/// `data ?| array[...]` and `data ?& array[...]` in PostgreSQL. `? || '%'` joins texts. In Python, the values go in `%s`,
+/// and `data ? %s` has an operator.
 fn is_json_operator(rest: &str) -> bool {
-    rest.starts_with("?&") || (rest.starts_with("?|") && !rest.starts_with("?||"))
+    let is_before_place = rest[1..].trim_start().starts_with("%s");
+    is_before_place || rest.starts_with("?&") || (rest.starts_with("?|") && !rest.starts_with("?||"))
 }
 
 /// The length of a text, a quoted name or a comment, if one starts here.
@@ -435,8 +437,20 @@ pub fn quoted_length(rest: &str) -> Option<usize> {
     }
 }
 
+/// `'C:\'` is a whole text, except in MySQL, which goes on after `\'`. A letter there says that it is one of MySQL:
+/// `'it\'s'`.
 fn text_length(rest: &str) -> usize {
-    rest[1..].find('\'').map_or(rest.len(), |at| at + 2)
+    let mut has_escapes = false;
+    for (at, _) in rest.match_indices('\'').skip(1) {
+        let before = &rest[..at];
+        let backslashes = before.len() - before.trim_end_matches('\\').len();
+        let is_escaped = backslashes % 2 == 1;
+        has_escapes |= is_escaped && rest[at + 1..].starts_with(char::is_alphanumeric);
+        if !(is_escaped && has_escapes) {
+            return at + 1;
+        }
+    }
+    rest.len()
 }
 
 /// A word is taken whole, so that the `$1` of `price$1` is not a place. So is `::`, which is a cast.
@@ -467,9 +481,17 @@ mod tests {
     }
 
     #[test]
+    fn a_text_of_mysql_can_have_a_quote_after_a_backslash() {
+        assert_eq!(places(r"select 'it\'s ? \'here\'' where a = ? and b = 'c' and d = ?"), 2);
+        assert_eq!(places(r"select 'C:\' where a = ? and b = 'c' and d = ?"), 2);
+        assert_eq!(places(r"select 'C:\\' where a = ? and b = 'c' and d = ?"), 2);
+    }
+
+    #[test]
     fn json_operators_of_postgresql_are_not_places() {
         assert_eq!(places("select data ?| array['a'] where b ?? 'c' and d = ?"), 1);
         assert_eq!(places("select a like ?||'%'"), 1);
+        assert_eq!(places("select data ? %s and data ?| %s and b = %s"), 3);
     }
 
     #[test]
