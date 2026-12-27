@@ -193,6 +193,12 @@ TRACE [exec-2] o.h.t.d.s.BasicBinder : binding parameter [2] as [BIGINT] - [2]
         &format!("{engine} DELETE FROM a WHERE id = ?\n{engine} DELETE FROM b WHERE id = ?\n{engine} [raw sql] (1,)\n"),
         &format!("{without_values}{MIXED}{COMMENT}-- DELETE FROM b WHERE id = 1;\n"),
     );
+    for (query, values) in [("  knex:query ", "  knex:bindings "), ("Query: ", "Params: ")] {
+        check(
+            &format!("{query}DELETE FROM a WHERE id = ?\n{query}DELETE FROM b WHERE id = ?\n{values}[1]\n"),
+            &format!("{without_values}{MIXED}{COMMENT}-- DELETE FROM b WHERE id = 1;\n"),
+        );
+    }
 }
 
 /// What two programs write at the same time, each line with the name of its program.

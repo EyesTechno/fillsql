@@ -21,6 +21,8 @@ pub struct Knex {
     /// An object that has no end yet, and how many lines it has.
     object: Option<(String, usize)>,
     sql: Option<String>,
+    /// The statement before this one has no values yet, so the next ones can be of any of them.
+    is_mixed: bool,
     doubt: Option<Doubt>,
 }
 
@@ -34,8 +36,11 @@ impl Reader for Knex {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         let mut statements: Vec<Statement> = self.read_object(&line.text).into_iter().collect();
         if let Some((_, sql)) = line.text.split_once(QUERY) {
-            statements.extend(self.finish());
-            self.sql = Some(without_transaction(sql).to_string()).filter(|sql| looks_like_sql(sql));
+            let before = self.finish();
+            let sql = without_transaction(sql);
+            self.is_mixed = before.iter().any(|before| before.waits_for_values_before(sql));
+            self.sql = Some(sql.to_string()).filter(|sql| looks_like_sql(sql));
+            statements.extend(before);
         } else if let Some((_, bindings)) = line.text.split_once(BINDINGS) {
             statements.extend(self.end_with(bindings));
         } else if let Some(sql) = &mut self.sql {
@@ -87,7 +92,7 @@ impl Knex {
             Some((Node::List(nodes), _)) => nodes.into_iter().map(Node::into_value).collect(),
             _ => Vec::new(),
         };
-        let doubt = self.doubt.take();
+        let doubt = self.doubt.take().or(self.is_mixed.then_some(Doubt::Mixed));
         Some(Statement::new(&self.sql.take()?, Values::Ordered(values)).with_doubt(doubt))
     }
 }

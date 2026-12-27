@@ -322,6 +322,11 @@ pub fn count_names(sql: &str) -> usize {
     names.len()
 }
 
+/// How many values a statement with `?`, `%s` or `$1` needs.
+pub fn places_of(sql: &str) -> usize {
+    count_places(&split(sql, &Values::Ordered(Vec::new())))
+}
+
 pub fn count_places(pieces: &[Piece]) -> usize {
     let positions = pieces.iter().filter_map(|piece| match piece {
         Piece::Position(position) | Piece::Number(position) => Some(position + 1),
@@ -491,9 +496,7 @@ pub fn word_length(text: &str) -> usize {
 mod tests {
     use super::*;
 
-    fn places(sql: &str) -> usize {
-        count_places(&split(sql, &Values::Ordered(Vec::new())))
-    }
+    use super::places_of as places;
 
     #[test]
     fn a_question_mark_in_a_text_a_name_or_a_comment_is_not_a_place() {
