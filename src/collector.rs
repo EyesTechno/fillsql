@@ -39,10 +39,10 @@ fn has_process(program: &str) -> bool {
     program.find('[').is_some_and(|at| at > 0)
 }
 
-/// `api-1  | SELECT 1`, but not `debug | SELECT 1`
+/// `api-1  | SELECT 1`, but not `debug | SELECT 1`. A log that somebody pasted can have spaces before the name.
 fn split_compose(text: &str) -> Option<Collected<'_>> {
     let (name, rest) = text.split_once(" | ")?;
-    let program = name.trim_end();
+    let program = name.trim();
     let is_name = program.starts_with(|letter: char| letter.is_ascii_lowercase())
         && program.chars().all(|letter| letter.is_ascii_alphanumeric() || "_-".contains(letter));
     let program = if is_level(program) { "" } else { program };
@@ -100,6 +100,7 @@ mod tests {
     #[test]
     fn takes_the_name_of_the_program_out_of_the_line() {
         check("api-1  | FROM tags", "api-1", "FROM tags");
+        check("    api-1  | FROM tags", "api-1", "FROM tags");
         check("2021-06-03T16:52:39.457130+00:00 app[web.1]: FROM tags", "app[web.1", "FROM tags");
         check("Jun 28 02:43:47 host.local python3[26908]: FROM tags", "python3[26908", "FROM tags");
         check("Apr 18 01:27:47 host postgres[792]: \tFROM tags", "postgres", "\tFROM tags");
