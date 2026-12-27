@@ -81,6 +81,50 @@ test("a large log does not lose what the person writes later", async ({ page }) 
   await expect(status(page)).toHaveText("1 statement.");
 });
 
+/** Not with `ClipboardEvent`, because Firefox takes the text out of the ones that a page makes. */
+async function pasteOver(page, log) {
+  await source(page).evaluate((element, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    element.select();
+    element.dispatchEvent(Object.assign(new Event("paste", { cancelable: true }), { clipboardData }));
+  }, log);
+}
+
+test("reads all of a large log, and shows only the start of it and of its statements", async ({ page }) => {
+  await page.goto("");
+  await pasteOver(page, LOG.repeat(6000));
+  await expect(status(page)).toHaveText("6000 statements.");
+  await expect(page.getByText("This log is large")).toBeVisible();
+  await expect(source(page)).not.toBeEditable();
+  expect((await source(page).inputValue()).length).toBeLessThan(LOG.length * 1000);
+  await expect(page.getByText("1000 more statements are not shown here.")).toBeVisible();
+  await expect(result(page).locator("span")).toHaveCount(5000);
+});
+
+test("after a large log, the box can be written again", async ({ page }) => {
+  await page.goto("");
+  await pasteOver(page, LOG.repeat(6000));
+  await expect(status(page)).toHaveText("6000 statements.");
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(status(page)).toHaveText("The statements will be here.");
+  await expect(page.getByText("This log is large")).toBeHidden();
+  await source(page).fill(LOG);
+  await expect(status(page)).toHaveText("1 statement.");
+  await expect(page.getByText("more statements are not shown")).toBeHidden();
+});
+
+test("copies the statements that are not shown too", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test read the clipboard");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("");
+  await pasteOver(page, LOG.repeat(6000));
+  await expect(status(page)).toHaveText("6000 statements.");
+  await page.getByRole("button", { name: "Copy" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FILLED.repeat(6000));
+});
+
 test("sends nothing to other computers, and nothing at all after it has started", async ({ page, baseURL }) => {
   const addresses = [];
   page.on("request", (request) => addresses.push(request.url()));
