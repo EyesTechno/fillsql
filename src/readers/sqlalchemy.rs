@@ -109,7 +109,7 @@ impl SqlAlchemy {
     fn take_sql(&mut self) -> Option<String> {
         let sql = self.sql.take()?;
         let sql = if self.is_error { sql.trim_end().trim_end_matches(']') } else { sql.trim_end() };
-        looks_like_sql(sql).then(|| sql.to_string())
+        looks_like_sql(sql).then(|| without_copy(sql).to_string())
     }
 
     fn take_without_values(&mut self) -> Option<Statement> {
@@ -165,6 +165,13 @@ impl SqlAlchemy {
         let statements = statements.into_iter().map(|statement| statement.with_doubt(doubt));
         before.into_iter().chain(statements).collect()
     }
+}
+
+/// Two loggers can write each message, and the second one without a header: its copy looks like the next lines of the
+/// statement.
+fn without_copy(sql: &str) -> &str {
+    let halves = sql.match_indices('\n').map(|(at, _)| sql.split_at(at));
+    halves.into_iter().find(|(first, second)| first.trim() == second.trim()).map_or(sql, |(first, _)| first)
 }
 
 /// If no values say where the statement ends, it ends at an empty line that has no SQL after it.

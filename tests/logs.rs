@@ -159,6 +159,23 @@ INSERT INTO team (id, name) VALUES (8, NULL);
 }
 
 #[test]
+fn sqlalchemy_with_two_loggers() {
+    check(
+        "\
+2026-03-17 13:02:55,134 INFO sqlalchemy.engine.Engine DELETE FROM team
+WHERE id = $1
+
+DELETE FROM team
+WHERE id = $1
+
+2026-03-17 13:02:55,134 INFO sqlalchemy.engine.Engine [generated in 0.00005s] (7,)
+[generated in 0.00005s] (7,)
+",
+        "DELETE FROM team\nWHERE id = 7;\n",
+    );
+}
+
+#[test]
 fn sqlalchemy_error() {
     check(
         "\
