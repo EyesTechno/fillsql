@@ -219,6 +219,78 @@ fn rails_with_sql_server_and_oracle() {
 }
 
 #[test]
+fn spring_jdbc_with_two_threads() {
+    check(
+        "\
+2024-05-22T11:23:00.022+02:00 DEBUG 66780 --- [app] [  task-1] o.s.jdbc.core.JdbcTemplate : Executing prepared SQL query
+2024-05-22T11:23:00.022+02:00 DEBUG 66780 --- [app] [  task-1] o.s.jdbc.core.JdbcTemplate : Executing prepared SQL statement [SELECT [a]
+FROM [t]
+WHERE b = ? and c = ? and d > ?
+]
+2024-05-22T11:23:00.022+02:00 DEBUG 66780 --- [app] [  task-2] o.s.jdbc.core.JdbcTemplate : Executing prepared SQL statement [DELETE FROM t WHERE a = ?] []
+2024-05-22T11:23:00.022+02:00 TRACE 66780 --- [app] [  task-1] o.s.jdbc.core.StatementCreatorUtils : Setting SQL statement parameter value: column index 1, parameter value [it's [1],
+two], value class [java.lang.String], SQL type 12
+2024-05-22T11:23:00.022+02:00 TRACE 66780 --- [app] [  task-2] o.s.jdbc.core.StatementCreatorUtils : Setting SQL statement parameter value: column index 1, parameter value [42], value class [java.lang.Integer], SQL type unknown []
+2024-05-22T11:23:00.022+02:00 TRACE 66780 --- [app] [  task-1] o.s.jdbc.core.StatementCreatorUtils : Setting SQL statement parameter value: column index 2, parameter value [null], value class [null], SQL type 12
+2024-05-22T11:23:00.022+02:00 TRACE 66780 --- [app] [  task-1] o.s.jdbc.core.StatementCreatorUtils : Setting SQL statement parameter value: column index 3, parameter value [2024-05-22T09:23:00Z], value class [java.time.Instant], SQL type unknown
+",
+        "\
+DELETE FROM t WHERE a = 42;
+SELECT [a]
+FROM [t]
+WHERE b = 'it''s [1],
+two' and c = NULL and d > '2024-05-22T09:23:00Z';
+",
+    );
+}
+
+#[test]
+fn spring_jdbc_with_the_end_in_the_last_line() {
+    check(
+        "\
+Executing prepared SQL statement [DELETE FROM t
+WHERE a = ?]
+12:00:00.001 TRACE [main] o.s.jdbc.core.StatementCreatorUtils - Setting SQL statement parameter value: column index 1, parameter value [5], value class [java.lang.Long], SQL type -5
+12:00:00.002 DEBUG [main] o.s.jdbc.core.JdbcTemplate - Executing SQL update [DELETE FROM t
+WHERE a = 1
+12:00:00.003 DEBUG [main] o.s.jdbc.core.JdbcTemplate - SQL update affected 1 rows
+",
+        "\
+DELETE FROM t
+WHERE a = 5;
+-- fillsql: is the statement complete? The log has other lines in the middle of it
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- DELETE FROM t
+-- WHERE a = 1;
+",
+    );
+}
+
+#[test]
+fn spring_jdbc_with_a_batch_and_without_values() {
+    check(
+        "\
+Executing SQL query [SELECT 1]
+Executing SQL batch update [INSERT INTO t (a, b) VALUES (?, ?)]
+Setting SQL statement parameter value: column index 1, parameter value [1], value class [java.lang.Long], SQL type -5
+Setting SQL statement parameter value: column index 2, parameter value [true], value class [java.lang.Boolean], SQL type unknown
+Setting SQL statement parameter value: column index 1, parameter value [2], value class [java.lang.Long], SQL type -5
+Setting SQL statement parameter value: column index 2, parameter value [[B@1b2c3d], value class [[B], SQL type unknown
+Executing prepared SQL statement [SELECT a FROM t WHERE b = ?]
+",
+        "\
+SELECT 1;
+INSERT INTO t (a, b) VALUES (1, TRUE);
+-- fillsql: the log does not show 1 of the values
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- INSERT INTO t (a, b) VALUES (2, ?);
+-- fillsql: the log has no values for this statement, which needs 1
+SELECT a FROM t WHERE b = ?;
+",
+    );
+}
+
+#[test]
 fn nhibernate() {
     check(
         r#"NHibernate: SELECT u.Id FROM Users u WHERE u.Name=@p0 and u.Age>@p1;@p0 = 'O'Brien, @p1 = 'x'' [Type: String (4000:0:0)], @p1 = 42 [Type: Int32 (0:0:0)]

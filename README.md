@@ -54,6 +54,7 @@ You do not have to say which one it is, and one log can have several.
 | Log | What it looks for |
 | --- | --- |
 | Hibernate 5 and 6, Spring Data JPA | `org.hibernate.SQL` or `Hibernate:`, and `binding parameter [1] as [BIGINT] - [42]` |
+| Spring JDBC (`JdbcTemplate`), Spring Data JDBC | `Executing prepared SQL statement [select ... ?]` and `Setting SQL statement parameter value: column index 1, parameter value [42], ...` |
 | MyBatis, MyBatis-Plus | `==>  Preparing: ...` and `==> Parameters: 42(Integer), Ann(String)` |
 | SQLAlchemy | `sqlalchemy.engine.Engine ...` and `[generated in 0.0001s] (42, 'Ann')`, and the `[SQL: ...]` of its errors |
 | Rails | `User Load (0.3ms)  SELECT ... $1  [["id", 42]]` |
@@ -85,6 +86,7 @@ Of the logs that have the values already, you get only the statements, without t
 Some of them do not write the values until you ask:
 
 - **Hibernate:** `logging.level.org.hibernate.SQL=debug` and, for version 6, `logging.level.org.hibernate.orm.jdbc.bind=trace`. For version 5, `logging.level.org.hibernate.type.descriptor.sql=trace`.
+- **Spring JDBC:** `logging.level.org.springframework.jdbc.core=trace`.
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
 - **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
 - **Sequelize:** `logQueryParameters: true`.
