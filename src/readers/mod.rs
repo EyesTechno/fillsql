@@ -1,6 +1,7 @@
 //! One reader for each kind of log. All of them see every line, and each one knows its own.
 
 use crate::line::Line;
+use crate::sql::is_message;
 use crate::value::{Doubt, Statement};
 
 mod datasource_proxy;
@@ -81,7 +82,8 @@ impl Readers {
 
     pub fn read(&mut self, line: &Line) -> Vec<Statement> {
         self.waiting.count_line();
-        for statement in self.readers.iter_mut().flat_map(|reader| reader.read(line)) {
+        let statements = self.readers.iter_mut().flat_map(|reader| reader.read(line));
+        for statement in statements.filter(|statement| !is_message(&statement.sql)) {
             self.waiting.add(statement);
         }
         let is_expected = self.readers.iter().any(|reader| reader.is_in_statement());
@@ -104,7 +106,8 @@ impl Readers {
     }
 
     pub fn finish(&mut self) -> Vec<Statement> {
-        for statement in self.readers.iter_mut().flat_map(|reader| reader.finish()) {
+        let statements = self.readers.iter_mut().flat_map(|reader| reader.finish());
+        for statement in statements.filter(|statement| !is_message(&statement.sql)) {
             self.waiting.add(statement);
         }
         self.waiting.take_all()
