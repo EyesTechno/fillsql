@@ -1,5 +1,5 @@
-//! Several programs can write in the same log. Each one has its own readers, so that the values of one are never written
-//! in the statement of another.
+//! Several programs can write in the same log. Each one has its own readers, so that the values of one are never
+//! written in the statement of another.
 
 use crate::line::Line;
 use crate::readers::Readers;

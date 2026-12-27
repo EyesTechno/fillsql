@@ -66,7 +66,7 @@ pub fn has_open_parenthesis(sql: &str) -> bool {
     readings(sql).iter().all(Tokens::has_open_parenthesis)
 }
 
-/// Can this line be the next one of the statement? If not, it is probably of another program that writes in the same log.
+/// Can this line be the next one of the statement? If not, it is probably of another program that writes in the log.
 pub fn goes_on_with(sql: &str, line: &str) -> bool {
     line.trim().is_empty() || continues_sql(line) || needs_more(sql) || has_open_parenthesis(sql)
 }

@@ -16,7 +16,7 @@ const OLD_MARK: &str = "(SQL: ";
 const CONNECTION: &str = "(Connection: ";
 const MARK: &str = ", SQL: ";
 
-/// What can follow the last parenthesis: the end of the line, the context of a log, the file with the error, or a quote.
+/// What can follow the last parenthesis: the end of the line, the context of a log, the file of the error or a quote.
 const AFTER_END: &[&str] = &["\n", " {", " at ", " in ", " @ ", " (View: ", "\"", "`", "'"];
 
 fn after_mark(text: &str) -> Option<&str> {

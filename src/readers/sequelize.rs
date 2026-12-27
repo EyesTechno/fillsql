@@ -27,8 +27,8 @@ fn after_mark(text: &str) -> Option<&str> {
     (is_connection && has_only_a_name).then_some(without_options(sql))
 }
 
-/// Some loggers print the options of the query too: `SELECT 1; { plain: false,`. The values are JSON, with quotes around
-/// each name.
+/// Some loggers print the options of the query too: `SELECT 1; { plain: false,`. The values are JSON, with quotes
+/// around each name.
 fn without_options(text: &str) -> &str {
     let is_name = |name: &str| !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphabetic());
     let starts_options = |rest: &str| rest.split_once(": ").is_some_and(|(name, _)| is_name(name));

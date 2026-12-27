@@ -2,8 +2,8 @@ use super::marked::Format;
 use crate::sql::{count_places, split};
 use crate::value::{Doubt, Statement, Value, Values};
 
-/// `Name:, ..., QuerySize:1, BatchSize:0, Query:["select ... where id = ?"], Params:[(42)]`, or with `Params` in the next
-/// line. A batch has several rows: `Params:[(1,Ann),(2,Bob)]`.
+/// `Name:, ..., QuerySize:1, BatchSize:0, Query:["select ... where id = ?"], Params:[(42)]`, or with `Params` in the
+/// next line. A batch has several rows: `Params:[(1,Ann),(2,Bob)]`.
 pub const DATASOURCE_PROXY: Format = Format { after_mark, whole, without_end, has_end_mark: true };
 
 const PARAMS: &str = "Params:[";

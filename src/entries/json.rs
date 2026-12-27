@@ -21,7 +21,7 @@ const LOGGER_KEYS: &[&str] =
 const ERROR_KEYS: &[&str] = &["err", "error", "exception"];
 const STATEMENT_KEYS: &[&str] = &["sql", "query"];
 
-/// Takes the message out of one line of JSON: `{"level":"DEBUG","logger_name":"org.hibernate.SQL","message":"select 1"}`.
+/// Takes the message out of one line of JSON: `{"level":"DEBUG","logger":"org.hibernate.SQL","message":"select 1"}`.
 pub fn unpack(json: &Line) -> Option<Unpacked> {
     let Node::Map(pairs, _) = literal::read_all(&json.text)? else {
         return None;

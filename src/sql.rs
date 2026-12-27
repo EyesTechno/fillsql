@@ -449,8 +449,8 @@ fn escaped_mark_length(rest: &str, style: Style) -> Option<usize> {
     rest.starts_with(mark).then_some(mark.len())
 }
 
-/// `data ?| array[...]` and `data ?& array[...]` in PostgreSQL. `? || '%'` joins texts. In Python, the values go in `%s`,
-/// and `data ? %s` has an operator.
+/// `data ?| array[...]` and `data ?& array[...]` in PostgreSQL. `? || '%'` joins texts. In Python, the values go in
+/// `%s`, and `data ? %s` has an operator.
 fn is_json_operator(rest: &str) -> bool {
     let is_before_place = rest[1..].trim_start().starts_with("%s");
     is_before_place || rest.starts_with("?&") || (rest.starts_with("?|") && !rest.starts_with("?||"))

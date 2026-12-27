@@ -9,7 +9,7 @@ use crate::value::{Doubt, Statement, Value, Values};
 /// The logger of Symfony and Laravel, which writes a message, its context and what is common to all of them:
 /// ```text
 /// [2024-01-27 09:12:50] doctrine.DEBUG: SELECT * FROM users WHERE id = ? [42] []
-/// [2024-01-27 09:12:50] doctrine.DEBUG: Executing statement: SELECT ... (parameters: ...) {"sql":"...","params":{"1":42}} []
+/// [2024-01-27 09:12:50] doctrine.DEBUG: Executing statement: SELECT ... (parameters: ...) {"sql":"...","params":{"1":4}}
 /// [2024-01-27 09:12:50] local.INFO: select * from `users` where `id` = ? [42]
 /// ```
 pub const MONOLOG: Format = Format {
@@ -28,7 +28,8 @@ const BINARY: &str = "(binary value)";
 /// Monolog writes `[object] (Ramsey\\Uuid\\Uuid: \"...\")` for what is not a text or a number.
 const OBJECT: &str = "[object] (";
 
-/// The messages that are not a statement and have it only in their context: `local.DEBUG: Query {"sql":"...","bindings":[42]}`
+/// The messages that are not a statement and have it only in their context:
+/// `local.DEBUG: Query {"sql":"...","bindings":[42]}`
 #[derive(Default)]
 pub struct MonologContext;
 
