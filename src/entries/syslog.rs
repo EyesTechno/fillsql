@@ -68,10 +68,11 @@ impl Entry {
         };
         // If syslog has lost a part, the line before it has no end.
         last.has_end &= is_next;
+        let new_line = |text: String| Line { program: line.program.clone(), ..Line::new(&text) };
         match next_line {
-            Some(text) => self.lines.push(Line::new(&format!("\t{text}\n"))),
+            Some(text) => self.lines.push(new_line(format!("\t{text}\n"))),
             None if part.text.starts_with(' ') || was_full => last.text.push_str(part.text),
-            None => self.lines.push(Line::new(&format!("{}\n", line.text))),
+            None => self.lines.push(new_line(format!("{}\n", line.text))),
         }
     }
 }

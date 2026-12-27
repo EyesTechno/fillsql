@@ -12,7 +12,10 @@ mod syslog;
 pub enum Entry {
     Line(Line),
     /// A JSON object can have the statement in one key and its values in another.
-    Statement(Statement),
+    Statement {
+        program: String,
+        statement: Statement,
+    },
 }
 
 #[derive(Default)]
@@ -39,7 +42,7 @@ impl Entries {
         if !line.text.trim_start().starts_with('{') {
             return self.syslog.read(line).into_iter().map(Entry::Line).collect();
         }
-        match json::unpack(&line.text) {
+        match json::unpack(&line) {
             Some(json::Unpacked::Entries(entries)) => entries,
             Some(json::Unpacked::Docker(raw)) => {
                 self.docker.read(&raw).into_iter().flat_map(|raw| self.read_line(&raw)).collect()

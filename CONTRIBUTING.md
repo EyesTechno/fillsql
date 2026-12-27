@@ -33,7 +33,9 @@ npm test
 
 | Path | What it does |
 | --- | --- |
+| `src/collector.rs` | Takes the name of the program out of a line of Docker Compose, Heroku or journald |
 | `src/entries/` | Takes the entries out of JSON, CSV and syslog |
+| `src/programs.rs` | Gives the lines of each program to its own readers |
 | `src/readers/` | One file for each kind of log |
 | `src/literal.rs` | Reads the values as JavaScript, Python and Ruby print them |
 | `src/sql.rs` | Finds the places of a statement |

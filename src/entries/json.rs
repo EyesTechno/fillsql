@@ -22,25 +22,27 @@ const ERROR_KEYS: &[&str] = &["err", "error", "exception"];
 const STATEMENT_KEYS: &[&str] = &["sql", "query"];
 
 /// Takes the message out of one line of JSON: `{"level":"DEBUG","logger_name":"org.hibernate.SQL","message":"select 1"}`.
-pub fn unpack(text: &str) -> Option<Unpacked> {
-    let Node::Map(pairs, _) = literal::read_all(text)? else {
+pub fn unpack(json: &Line) -> Option<Unpacked> {
+    let Node::Map(pairs, _) = literal::read_all(&json.text)? else {
         return None;
     };
     if let (Some(log), Some(_)) = (text_of(&pairs, &["log"]), text_of(&pairs, &["stream"])) {
         return Some(Unpacked::Docker(log.to_string()));
     }
+    let program = &json.program;
+    let line_of_program = |line: Line| Entry::Line(Line { program: program.clone(), ..line });
     if let Some(lines) = server_lines(&pairs) {
-        return Some(Unpacked::Entries(lines.iter().map(|line| Entry::Line(Line::new(line))).collect()));
+        return Some(Unpacked::Entries(lines.iter().map(|line| line_of_program(Line::new(line))).collect()));
     }
     if let Some(statement) = statement_of(&pairs, STATEMENT_KEYS).or_else(|| statement_inside(&pairs)) {
-        return Some(Unpacked::Entries(vec![Entry::Statement(statement)]));
+        return Some(Unpacked::Entries(vec![Entry::Statement { program: program.clone(), statement }]));
     }
     let messages: Vec<String> = message_of(&pairs).into_iter().chain(error_of(&pairs)).collect();
     if messages.is_empty() {
         return None;
     }
     let lines = messages.iter().flat_map(|message| message_lines(&pairs, message));
-    Some(Unpacked::Entries(lines.map(Entry::Line).collect()))
+    Some(Unpacked::Entries(lines.map(line_of_program).collect()))
 }
 
 /// Docker cuts a line of more than 16 KB in several objects, and only the last one has the line break.

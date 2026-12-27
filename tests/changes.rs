@@ -139,6 +139,40 @@ TRACE [exec-2] o.h.t.d.s.BasicBinder : binding parameter [2] as [BIGINT] - [2]
     );
 }
 
+/// What two programs write at the same time, each line with the name of its program.
+fn two_programs(first: &str, second: &str) -> String {
+    let lines = first.lines().zip(second.lines());
+    lines.map(|(first, second)| format!("web-1  | {first}\njob-1  | {second}\n")).collect()
+}
+
+#[test]
+fn a_statement_never_takes_the_lines_of_another_program() {
+    let engine = "INFO sqlalchemy.engine.Engine";
+    for (before, values_of_a, values_of_b) in [
+        ("==>  Preparing: ", "\n==> Parameters: 1(Integer)", "\n==> Parameters: 2(Integer)"),
+        ("Hibernate: ", "\nbinding parameter [1] as [BIGINT] - [1]", "\nbinding parameter [1] as [BIGINT] - [2]"),
+        (&format!("{engine} "), &format!("\n{engine} [raw sql] (1,)"), &format!("\n{engine} [raw sql] (2,)")),
+        ("[debug] QUERY OK db=0.4ms\n", " [1]", " [2]"),
+        ("  Old Load (0.3ms)  ", "  [[\"id\", 1]]", "  [[\"id\", 2]]"),
+    ] {
+        let statement = |table: &str, values: &str| format!("{before}DELETE FROM {table}\nWHERE id = ?{values}");
+        check(
+            &two_programs(&statement("a", values_of_a), &statement("b", values_of_b)),
+            "DELETE FROM a\nWHERE id = 1;\nDELETE FROM b\nWHERE id = 2;\n",
+        );
+    }
+}
+
+#[test]
+fn the_json_of_two_programs() {
+    let object = |message: &str| format!("{{\"level\":\"debug\",\"message\":\"{message}\"}}");
+    let lines = |table: &str, id: u8| {
+        let statement = format!("==>  Preparing: DELETE FROM {table} WHERE id = ?");
+        format!("{}\n{}", object(&statement), object(&format!("==> Parameters: {id}(Integer)")))
+    };
+    check(&two_programs(&lines("a", 1), &lines("b", 2)), "DELETE FROM a WHERE id = 1;\nDELETE FROM b WHERE id = 2;\n");
+}
+
 #[test]
 fn two_loggers_that_write_the_same_statement() {
     let statement = "INFO sqlalchemy.engine.Engine DELETE FROM t\nWHERE id = ?\n";
