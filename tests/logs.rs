@@ -258,6 +258,43 @@ SELECT 'a' /* traceparent=$2 */;
 }
 
 #[test]
+fn postgresql_statements_that_have_their_values() {
+    check(
+        "\
+2025-08-21 17:15:29.445 IST [20115] LOG:  statement: SELECT a
+\tFROM t WHERE b = 'execute x: 1'
+2025-08-21 17:15:29.446 IST [20115] LOG:  duration: 0.151 ms
+2025-08-21 17:15:29.447 IST [20115] LOG:  duration: 0.2 ms  statement: UPDATE t SET a = 1 WHERE b = 2;
+2025-08-21 17:15:29.448 IST [20115] LOG:  execute S_1: SELECT 'statement: 2'
+",
+        "\
+SELECT a
+FROM t WHERE b = 'execute x: 1';
+UPDATE t SET a = 1 WHERE b = 2;
+SELECT 'statement: 2';
+",
+    );
+}
+
+#[test]
+fn prisma_without_values() {
+    check(
+        "\
+prisma:info Starting a postgresql pool with 17 connections.
+prisma:query BEGIN
+prisma:query SELECT \"id\" FROM \"User\" WHERE \"id\" = $1 LIMIT $2
+prisma:query SELECT 1
+prisma:query COMMIT
+",
+        "\
+-- fillsql: the log has no values for this statement, which needs 2
+SELECT \"id\" FROM \"User\" WHERE \"id\" = $1 LIMIT $2;
+SELECT 1;
+",
+    );
+}
+
+#[test]
 fn efcore_with_a_tag_and_an_empty_line() {
     let expected = "-- users by id\n\nSELECT 1\nWHERE 1 = 1;\n";
     let header = "Executed DbCommand (2ms) [Parameters=[@id='1'], CommandType='Text', CommandTimeout='30']";

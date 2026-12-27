@@ -44,14 +44,15 @@ You do not have to say which one it is, and one log can have several.
 | Rails | `User Load (0.3ms)  SELECT ... $1  [["id", 42]]` |
 | TypeORM | `query: SELECT ... $1 -- PARAMETERS: [42]` |
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
-| Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...` |
+| Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
-| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'` |
+| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...` |
 
 Some of them do not write the values until you ask:
 
 - **Hibernate:** `logging.level.org.hibernate.SQL=debug` and, for version 6, `logging.level.org.hibernate.orm.jdbc.bind=trace`. For version 5, `logging.level.org.hibernate.type.descriptor.sql=trace`.
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
+- **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
 - **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
 
 ## Why not just replace each `?`
@@ -103,8 +104,18 @@ I collected logs that people pasted in GitHub issues, and wrote a separate check
 | --- | --- | --- | --- | --- |
 | First | 1,047 | 1,035 | 10 | 2 |
 | Second, after fixing what the first one showed | 583 | 568 | 9 | 6 |
+| Third, after fixing what the second one showed | 439 | 435 | 4 | 0 |
 
-Five of those six were binary values of Entity Framework Core, written as texts. I have since fixed what the second sample showed too, so these logs do not count as new any more. Most of the logs are from MyBatis, Hibernate, Rails, TypeORM and Entity Framework Core. The second sample had only a few from Hibernate, TypeORM and Prisma. The checker does not see statements without values.
+Five of the six wrong ones of the second sample were binary values of Entity Framework Core, written as texts. Most of the logs are from MyBatis, Hibernate, Rails, TypeORM and Entity Framework Core. The second sample had only a few from Hibernate, TypeORM and Prisma. In the third, 347 of the 439 are from Rails, and none from Hibernate or Prisma.
+
+In the third sample I also checked the statements without values, and there the result was bad:
+
+| Third sample | Statements | Right | With a comment | Not printed | Wrong without a comment |
+| --- | --- | --- | --- | --- | --- |
+| They need no values | 3,246 | 1,257 | 132 | 1,796 | 61 |
+| They need values that the log does not have | 1,701 | 3 | 931 | 767 | 0 |
+
+Almost all of the ones that were not printed are in two forms that `fillsql` did not know: `prisma:query SELECT ...` and `LOG:  statement: ...` of PostgreSQL. The 61 had the next line of the log at their end, such as `(0.3ms)  COMMIT` of Rails, or a word that the terminal had cut in two. I fix what each sample shows, so none of these logs count as new any more.
 
 Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments inside the values:
 

@@ -13,13 +13,14 @@ use crate::value::{Doubt, Statement, Value, Values};
 /// Params: [42]
 /// { query: 'SELECT * FROM users WHERE id = $1', params: '[42]' }
 /// ```
+/// What Prisma prints by itself has no values: `prisma:query SELECT * FROM users WHERE id = $1`.
 #[derive(Default)]
 pub struct Params {
     sql: Option<String>,
     doubt: Option<Doubt>,
 }
 
-const QUERY_MARKS: &[&str] = &["query: ", "query failed: ", "query is slow: ", "query:"];
+const QUERY_MARKS: &[&str] = &["query: ", "query failed: ", "query is slow: ", "prisma:query ", "query:"];
 const COMMENT_MARKS: &[&str] = &["-- parameters: ", "--parameters: ", "-- params: "];
 const VALUE_MARKS: &[&str] = &["params:", "parameters:"];
 
