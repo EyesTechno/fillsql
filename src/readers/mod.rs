@@ -3,8 +3,11 @@
 use crate::line::Line;
 use crate::value::{Doubt, Statement};
 
+mod django;
 mod efcore;
+mod gorm;
 mod hibernate;
+mod marked;
 mod mybatis;
 mod params;
 mod postgres;
@@ -12,6 +15,7 @@ mod rails;
 mod sqlalchemy;
 mod waiting;
 
+use marked::Marked;
 use waiting::Waiting;
 
 pub trait Reader {
@@ -39,7 +43,9 @@ impl Readers {
             Box::<hibernate::Hibernate>::default(),
             Box::<mybatis::MyBatis>::default(),
             Box::<sqlalchemy::SqlAlchemy>::default(),
-            Box::<rails::Rails>::default(),
+            Box::new(Marked::new(&rails::RAILS)),
+            Box::new(Marked::new(&django::DJANGO)),
+            Box::new(Marked::new(&gorm::GORM)),
             Box::<params::Params>::default(),
             Box::<efcore::EfCore>::default(),
             Box::<postgres::Postgres>::default(),

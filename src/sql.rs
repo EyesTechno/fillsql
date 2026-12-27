@@ -144,7 +144,21 @@ pub fn split<'a>(sql: &'a str, values: &Values) -> Vec<Piece<'a>> {
             .map(|style| Splitter::new(sql, *style).split(&|_| false))
             .find(|pieces| count_places(pieces) > 0)
             .unwrap_or_else(|| vec![Piece::Text(sql)]),
+        Values::InPlace => vec![Piece::Text(sql)],
     }
+}
+
+/// Is there a `%s` that is not in a text, such as the one of `LIKE '%some%'`?
+pub fn has_percent_place(sql: &str) -> bool {
+    let mut at = 0;
+    while at < sql.len() {
+        let rest = &sql[at..];
+        if rest.starts_with("%s") {
+            return true;
+        }
+        at += quoted_length(rest).unwrap_or_else(|| plain_length(rest));
+    }
+    false
 }
 
 pub fn count_places(pieces: &[Piece]) -> usize {

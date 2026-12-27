@@ -11,7 +11,7 @@ It finds the statements with ?, $1, :name or @p0 and the values that the log has
 prints the statements with the values in their place. It never runs them.
 
 It reads the logs of Hibernate, MyBatis, SQLAlchemy, Rails, TypeORM, Drizzle, Prisma,
-Entity Framework Core and PostgreSQL, without being told which one.
+Entity Framework Core, Django, GORM and PostgreSQL, without being told which one.
 
 Options:
   --mysql        write \\ in texts as \\\\, as MySQL and MariaDB need. Without it, only statements

@@ -290,6 +290,56 @@ SELECT 'statement: 2';
 }
 
 #[test]
+fn an_operator_of_a_statement_that_has_its_values_is_not_a_place() {
+    check("LOG:  statement: DELETE FROM t WHERE a ? 'b'\n", "DELETE FROM t WHERE a ? 'b';\n");
+}
+
+#[test]
+fn django() {
+    check(
+        "\
+[23/Aug/2019 09:15:10] DEBUG [django.db.backends:89] (0.002) SELECT \"id\" FROM \"app_url\" WHERE \"a\" LIKE '%so?%' LIMIT 21; args=('%so?%', 21); alias=default
+(0.000) BEGIN; args=None; alias=default
+DEBUG    django.db.backends:utils.py:114 (0.001) UPDATE \"app_url\"
+SET \"url\" = 'a; b'
+WHERE \"id\" = 2; args=('a; b', 2)
+",
+        "\
+SELECT \"id\" FROM \"app_url\" WHERE \"a\" LIKE '%so?%' LIMIT 21;
+UPDATE \"app_url\"
+SET \"url\" = 'a; b'
+WHERE \"id\" = 2;
+",
+    );
+}
+
+#[test]
+fn django_with_places_that_have_no_values() {
+    check(
+        "(0.001) SELECT 1 WHERE a = %s; args=[(1,), (2,)]\n",
+        "-- fillsql: the log has no values for this statement, which needs 1\nSELECT 1 WHERE a = %s;\n",
+    );
+}
+
+#[test]
+fn gorm() {
+    check(
+        "\
+2026/11/30 13:25:55 /app/main.go:21 SLOW SQL >= 200ms
+[269.112ms] [rows:1] SELECT * FROM `users` WHERE name = 'it''s?'
+2026/11/30 13:25:56 /app/main.go:22
+[0.091ms] [rows:-] INSERT INTO `files` (`data`) VALUES ('<binary>')
+",
+        "\
+SELECT * FROM `users` WHERE name = 'it''s?';
+-- fillsql: the log has no values for this statement, which needs 1
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- INSERT INTO `files` (`data`) VALUES (?);
+",
+    );
+}
+
+#[test]
 fn prisma_without_values() {
     check(
         "\

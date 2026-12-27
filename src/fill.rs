@@ -91,6 +91,7 @@ fn spare_values(sql: &str, pieces: &[Piece], values: &Values) -> Option<String> 
             let needs_place = |value: &Value| *value != Value::Null || word_without_where(sql).is_some();
             values.iter().filter(|(name, value)| needs_place(value) && !has_place(name)).count()
         }
+        Values::InPlace => 0,
     };
     (spare > 0).then(|| format!("is the statement complete? It does not use {spare} of the values in the log"))
 }
@@ -149,14 +150,14 @@ impl<'a> Filler<'a> {
     fn ordered(&self, position: usize) -> Value {
         match &self.statement.values {
             Values::Ordered(values) => values.get(position).cloned().unwrap_or(Value::Missing),
-            Values::Named(_) => Value::Missing,
+            Values::Named(_) | Values::InPlace => Value::Missing,
         }
     }
 
     fn named(&self, name: &str) -> Value {
         match &self.statement.values {
             Values::Named(values) => values.iter().find(|(known, _)| known == name).map(|(_, value)| value.clone()),
-            Values::Ordered(_) => None,
+            Values::Ordered(_) | Values::InPlace => None,
         }
         .unwrap_or(Value::Missing)
     }

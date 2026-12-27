@@ -46,13 +46,18 @@ You do not have to say which one it is, and one log can have several.
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
-| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...` |
+| Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
+| GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
+| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'`, and `LOG:  statement: ...`, which has its values |
+
+Of the logs that have the values already, you get only the statements, without the rest of the line and with the same comments when something is not sure.
 
 Some of them do not write the values until you ask:
 
 - **Hibernate:** `logging.level.org.hibernate.SQL=debug` and, for version 6, `logging.level.org.hibernate.orm.jdbc.bind=trace`. For version 5, `logging.level.org.hibernate.type.descriptor.sql=trace`.
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
 - **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
+- **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
 - **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
 
 ## Why not just replace each `?`
@@ -129,7 +134,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
 - PostgreSQL statements that syslog cuts in lines with their own header.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
-- Rails with MySQL and Django already write the values in the statement, so there is nothing to fill.
+- The bytes that GORM writes as `<binary>` are a place with a comment.
 
 Logs have personal data, and so will the result.
 

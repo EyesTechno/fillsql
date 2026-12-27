@@ -35,6 +35,8 @@ pub enum Values {
     Ordered(Vec<Value>),
     /// For `:name`, `@name` and `%(name)s`.
     Named(Vec<(String, Value)>),
+    /// The log has them in the statement already.
+    InPlace,
 }
 
 /// Why what the log has could be only a part of the statement, or not be its values.
@@ -68,6 +70,11 @@ impl Statement {
 
     pub fn without_values(sql: &str) -> Statement {
         Statement { is_end_known: false, ..Statement::new(sql, Values::Ordered(Vec::new())) }
+    }
+
+    /// A statement that the log has with its values in it.
+    pub fn in_place(sql: &str) -> Statement {
+        Statement { is_end_known: false, ..Statement::new(sql, Values::InPlace) }
     }
 
     pub fn with_doubt(self, doubt: Option<Doubt>) -> Statement {
