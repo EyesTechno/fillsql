@@ -1,8 +1,9 @@
 use super::Reader;
+use crate::change::needs_more;
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::sql::{self, continues_sql, looks_like_sql};
-use crate::value::{Statement, Value, Values};
+use crate::value::{Doubt, Statement, Value, Values};
 
 /// The logs of JavaScript, which all have the statement and then a list of values:
 /// ```text
@@ -15,6 +16,7 @@ use crate::value::{Statement, Value, Values};
 #[derive(Default)]
 pub struct Params {
     sql: Option<String>,
+    doubt: Option<Doubt>,
 }
 
 const QUERY_MARKS: &[&str] = &["query: ", "query failed: ", "query is slow: ", "query:"];
@@ -38,7 +40,7 @@ impl Reader for Params {
             return self.end_with(values).into_iter().collect();
         }
         match &mut self.sql {
-            Some(sql) if continues_sql(text) && !line.starts_entry() => {
+            Some(sql) if (continues_sql(text) || needs_more(sql)) && !line.starts_entry() => {
                 sql.push('\n');
                 sql.push_str(text);
                 Vec::new()
@@ -48,19 +50,32 @@ impl Reader for Params {
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        self.sql.take().map(|sql| Statement::without_values(&sql)).into_iter().collect()
+        let doubt = self.doubt.take();
+        let statement = self.sql.take().map(|sql| Statement::without_values(&sql).with_doubt(doubt));
+        statement.into_iter().collect()
+    }
+
+    fn is_in_statement(&self) -> bool {
+        self.sql.is_some()
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        if self.sql.is_some() {
+            self.doubt.get_or_insert(doubt);
+        }
     }
 }
 
 impl Params {
     /// The statement can start in this line, or some lines before it.
     fn read_comment(&mut self, before: &str, values: &str) -> Option<Statement> {
+        let doubt = self.doubt.take();
         let sql = match (split_at(before, QUERY_MARKS), self.sql.take()) {
             (Some((_, sql)), _) => sql.to_string(),
             (None, Some(sql)) => format!("{sql}\n{before}"),
             (None, None) => before.to_string(),
         };
-        looks_like_sql(&sql).then(|| Statement::new(&sql, listed_values(values, &sql)))
+        looks_like_sql(&sql).then(|| Statement::new(&sql, listed_values(values, &sql)).with_doubt(doubt))
     }
 
     fn read_query(&mut self, after: &str) -> Option<Statement> {
@@ -80,18 +95,21 @@ impl Params {
         if rest.trim_start().starts_with('+') {
             return None;
         }
+        // Node.js cuts a long text: `'delete from t'... 120 more characters`.
+        let sql = if rest.starts_with("...") { sql + " ..." } else { sql };
         self.sql = Some(sql).filter(|sql| looks_like_sql(sql));
         let (_, values) = split_at(rest, VALUE_MARKS)?;
         self.end_with(values)
     }
 
     fn end_with(&mut self, values: &str) -> Option<Statement> {
+        let doubt = self.doubt.take();
         let sql = self.sql.take()?;
         let values = match quoted(values.trim_start()) {
             Some((Node::Text(inside), _)) => listed_values(&inside, &sql),
             _ => listed_values(values, &sql),
         };
-        Some(Statement::new(&sql, values))
+        Some(Statement::new(&sql, values).with_doubt(doubt))
     }
 }
 

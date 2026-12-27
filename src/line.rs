@@ -1,9 +1,17 @@
-use crate::sql::{looks_like_sql, starts_with_inner_word};
+use crate::sql::{is_piece_of_sql, looks_like_sql, starts_with_inner_word};
 
 /// One line of the log, without colours and without the end of the line.
 pub struct Line {
     pub text: String,
+    /// The log can end in the middle of its last line.
+    pub has_end: bool,
+    /// It is as long as the longest line that some loggers write, so it can have lost its end.
+    pub is_full: bool,
 }
+
+/// Syslog, Docker, terminals and many loggers cut a line at one of these lengths, some of them with the line break or
+/// a zero as the last one.
+const USUAL_LIMITS: &[usize] = &[1024, 2048, 4096, 8192, 16384, 32768, 65536];
 
 const LEVELS: &[&str] = &[
     "trace",
@@ -37,17 +45,28 @@ const LEVEL_WITHIN: usize = 80;
 
 impl Line {
     pub fn new(raw: &str) -> Line {
-        let text = without_colours(raw.trim_end_matches(['\n', '\r']));
+        let content = raw.trim_end_matches(['\n', '\r']);
+        let clean = without_colours(content);
         // Windows programs can write a byte order mark, which nobody sees.
-        let text = text.trim_start_matches('\u{feff}');
-        Line { text: without_collector(without_service(text)).to_string() }
+        let text = without_collector(without_service(clean.trim_start_matches('\u{feff}')));
+        let is_full = USUAL_LIMITS
+            .iter()
+            .any(|limit| [content.len(), text.len()].iter().any(|length| (limit - 1..=*limit).contains(length)));
+        Line { text: text.to_string(), has_end: raw.ends_with('\n'), is_full }
     }
 
     /// Does this line begin a new entry of the log, or go on with the one before?
     pub fn starts_entry(&self) -> bool {
         let text = self.text.trim_start_matches(['>', ' ', '`']);
         let is_fence = self.text.starts_with("```");
-        is_fence || starts_with_time(text) || (!self.text.starts_with('\t') && has_level(text))
+        // `WHERE level = 'ERROR'` has no level.
+        let can_have_level = !self.text.starts_with('\t') && !is_piece_of_sql(text);
+        is_fence || starts_with_time(text) || (can_have_level && has_level(text))
+    }
+
+    /// Is this the rest of a statement? It matters if no statement was waiting for it.
+    pub fn is_loose_sql(&self) -> bool {
+        starts_with_inner_word(&self.text) && !self.starts_entry()
     }
 
     /// A value with a line break ends at the latest where a line has a time: a level could be part of the value.

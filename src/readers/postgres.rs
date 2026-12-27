@@ -1,7 +1,7 @@
 use super::Reader;
 use crate::line::Line;
 use crate::sql::looks_like_sql;
-use crate::value::{Statement, Value, Values};
+use crate::value::{Doubt, Statement, Value, Values};
 
 /// The log of the server:
 /// ```text
@@ -11,10 +11,16 @@ use crate::value::{Statement, Value, Values};
 #[derive(Default)]
 pub struct Postgres {
     /// The statements that wait for their values, with the process that runs each one.
-    waiting: Vec<(String, String)>,
+    waiting: Vec<Executed>,
     is_in_statement: bool,
     /// Values that go on in the next line, because one of them has a line break.
     unfinished: Option<(String, String)>,
+}
+
+struct Executed {
+    process: String,
+    sql: String,
+    doubt: Option<Doubt>,
 }
 
 const LOG: &str = "LOG:";
@@ -26,9 +32,9 @@ impl Reader for Postgres {
             return self.read_values(process, format!("{detail}\n{}", without_tab(&line.text))).into_iter().collect();
         }
         if self.is_in_statement && !line.starts_entry() {
-            if let Some((_, sql)) = self.waiting.last_mut() {
-                sql.push('\n');
-                sql.push_str(without_tab(&line.text));
+            if let Some(executed) = self.waiting.last_mut() {
+                executed.sql.push('\n');
+                executed.sql.push_str(without_tab(&line.text));
             }
             return Vec::new();
         }
@@ -42,15 +48,31 @@ impl Reader for Postgres {
         let process = process_of(line, LOG);
         let finished = self.take(&process);
         if let Some(sql) = executed_sql(message) {
-            self.waiting.push((process, sql.to_string()));
+            self.waiting.push(Executed { process, sql: sql.to_string(), doubt: None });
             self.is_in_statement = true;
         }
-        finished.map(|sql| Statement::without_values(&sql)).into_iter().collect()
+        finished.map(Executed::without_values).into_iter().collect()
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        let waiting = self.waiting.drain(..).filter(|(_, sql)| looks_like_sql(sql));
-        waiting.map(|(_, sql)| Statement::without_values(&sql)).collect()
+        let waiting = self.waiting.drain(..).filter(|executed| looks_like_sql(&executed.sql));
+        waiting.map(Executed::without_values).collect()
+    }
+
+    fn is_in_statement(&self) -> bool {
+        self.is_in_statement
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        for executed in &mut self.waiting {
+            executed.doubt.get_or_insert(doubt);
+        }
+    }
+}
+
+impl Executed {
+    fn without_values(self) -> Statement {
+        Statement::without_values(&self.sql).with_doubt(self.doubt)
     }
 }
 
@@ -67,13 +89,14 @@ impl Postgres {
         }
         // People paste the second line without its start. With only one statement there is no doubt.
         let is_cut = process.is_empty() && self.waiting.len() == 1;
-        let sql = if is_cut { self.waiting.pop().map(|(_, sql)| sql) } else { self.take(&process) }?;
-        Some(Statement::new(&sql, Values::Ordered(read_values(&detail[11..]))))
+        let executed = if is_cut { self.waiting.pop() } else { self.take(&process) }?;
+        let values = Values::Ordered(read_values(&detail[11..]));
+        Some(Statement::new(&executed.sql, values).with_doubt(executed.doubt))
     }
 
-    fn take(&mut self, process: &str) -> Option<String> {
-        let at = self.waiting.iter().position(|(waiting, _)| waiting == process)?;
-        Some(self.waiting.remove(at).1).filter(|sql| looks_like_sql(sql))
+    fn take(&mut self, process: &str) -> Option<Executed> {
+        let at = self.waiting.iter().position(|executed| executed.process == process)?;
+        Some(self.waiting.remove(at)).filter(|executed| looks_like_sql(&executed.sql))
     }
 }
 

@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 
+use crate::change::{changes_data, is_cut, word_without_where};
 use crate::sql::{self, Piece};
-use crate::value::{Statement, Value, Values};
+use crate::value::{Doubt, Statement, Value, Values};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dialect {
@@ -10,30 +11,56 @@ pub enum Dialect {
 }
 
 const NOTE: &str = "-- fillsql: ";
+const LEFT_AS_COMMENT: &str = "it changes data, so it is a comment until you have checked it";
 
-/// The statement with its values in place, ready to run, and before it a comment if something is not sure.
+/// The statement with its values in place, ready to run, and before it a comment if something is not sure. A statement
+/// that changes data is then a comment too: without its `WHERE`, it would change the whole table.
 pub fn fill(statement: &Statement, dialect: Dialect) -> String {
     let dialect = if statement.sql.contains('`') { Dialect::MySql } else { dialect };
     let pieces = sql::split(&statement.sql, &statement.values);
-    let mut notes = Vec::new();
-    if statement.is_interrupted {
-        notes.push("is the statement complete? The log has other lines in the middle of it".to_string());
-    }
+    let mut notes: Vec<String> = doubts_of_text(statement).map(str::to_string).collect();
+    let mut remarks = Vec::new();
     let filled = match count_problem(&pieces, &statement.values) {
         Some(problem) => {
             notes.push(problem);
             statement.sql.clone()
         }
         None => {
-            notes.extend(spare_values(&pieces, &statement.values));
+            notes.extend(spare_values(&statement.sql, &pieces, &statement.values));
             let mut filler = Filler::new(statement, dialect);
             filler.write(&pieces);
-            notes.extend(filler.notes());
+            notes.extend(filler.doubts());
+            remarks.extend(filler.remark());
             filler.output
         }
     };
-    let notes: String = notes.iter().map(|note| format!("{NOTE}{note}\n")).collect();
-    notes + &terminated(&filled)
+    let mut result = terminated(&filled);
+    if !notes.is_empty() && changes_data(&statement.sql) {
+        remarks.push(LEFT_AS_COMMENT.to_string());
+        result = commented(&result);
+    } else if let Some(word) = word_without_where(&statement.sql) {
+        remarks.push(format!("this {word} has no WHERE, so it could change every row"));
+    }
+    let notes: String = notes.iter().chain(&remarks).map(|note| format!("{NOTE}{note}\n")).collect();
+    notes + &result
+}
+
+/// The reasons to think that the log has only a part of the statement.
+fn doubts_of_text(statement: &Statement) -> impl Iterator<Item = &'static str> {
+    let doubt = statement.doubt.map(|doubt| match doubt {
+        Doubt::Interrupted => "is the statement complete? The log has other lines in the middle of it",
+        Doubt::Mixed => "are these its values? The log has two statements before them",
+        Doubt::LongLine => "is the statement complete? Its line is as long as the longest one that some loggers write",
+        Doubt::LogCut => "is the statement complete? The log ends in the middle of its line",
+    });
+    let end = is_cut(&statement.sql).then_some("is the statement complete? It ends in the middle or has ... in it");
+    doubt.into_iter().chain(end)
+}
+
+/// Each line as a comment. Some programs also end a line at a carriage return.
+fn commented(sql: &str) -> String {
+    let lines = sql.trim_end().replace("\r\n", "\n");
+    lines.split(['\n', '\r']).map(|line| format!("-- {line}").trim_end().to_string() + "\n").collect()
 }
 
 /// With one value more or less than places, any of them could be in the wrong place.
@@ -54,14 +81,15 @@ fn count_problem(pieces: &[Piece], values: &Values) -> Option<String> {
 }
 
 /// A value without a place can mean that the log lost the end of the statement, and with it a `WHERE`.
-fn spare_values(pieces: &[Piece], values: &Values) -> Option<String> {
+fn spare_values(sql: &str, pieces: &[Piece], values: &Values) -> Option<String> {
     let spare = match values {
         Values::Ordered(values) => values.len().saturating_sub(sql::count_places(pieces)),
         Values::Named(values) => {
             let has_place =
                 |name: &str| pieces.iter().any(|piece| matches!(piece, Piece::Name(place) if *place == name));
-            // Entity Framework logs a null, and then writes `IS NULL` in the statement.
-            values.iter().filter(|(name, value)| *value != Value::Null && !has_place(name)).count()
+            // Entity Framework logs a null, and then writes `IS NULL` in the statement, which is in its WHERE.
+            let needs_place = |value: &Value| *value != Value::Null || word_without_where(sql).is_some();
+            values.iter().filter(|(name, value)| needs_place(value) && !has_place(name)).count()
         }
     };
     (spare > 0).then(|| format!("is the statement complete? It does not use {spare} of the values in the log"))
@@ -86,12 +114,22 @@ struct Filler<'a> {
     output: String,
     missing: usize,
     has_backslash: bool,
+    /// In MySQL, a `\` before a quote lets the text go on.
+    has_backslash_before_quote: bool,
 }
 
 impl<'a> Filler<'a> {
     fn new(statement: &'a Statement, dialect: Dialect) -> Self {
         let is_postgres = dialect != Dialect::MySql && statement.sql.contains("$1");
-        Filler { statement, dialect, is_postgres, output: String::new(), missing: 0, has_backslash: false }
+        Filler {
+            statement,
+            dialect,
+            is_postgres,
+            output: String::new(),
+            missing: 0,
+            has_backslash: false,
+            has_backslash_before_quote: false,
+        }
     }
 
     fn write(&mut self, pieces: &[Piece]) {
@@ -165,21 +203,32 @@ impl<'a> Filler<'a> {
             match self.dialect {
                 Dialect::MySql => text = Cow::Owned(text.replace('\\', "\\\\")),
                 // In MySQL, names do not go between double quotes.
-                Dialect::Unknown => self.has_backslash = !self.is_postgres && !self.statement.sql.contains('"'),
+                Dialect::Unknown if !self.is_postgres && !self.statement.sql.contains('"') => {
+                    self.has_backslash = true;
+                    self.has_backslash_before_quote |= text.ends_with('\\') || text.contains("\\'");
+                }
+                Dialect::Unknown => {}
             }
         }
         format!("'{}'", text.replace('\'', "''"))
     }
 
-    fn notes(&self) -> Vec<String> {
-        let mut notes = Vec::new();
+    fn doubts(&self) -> Vec<String> {
+        let mut doubts = Vec::new();
         if self.missing > 0 {
-            notes.push(format!("the log does not show {} of the values", self.missing));
+            doubts.push(format!("the log does not show {} of the values", self.missing));
         }
-        if self.has_backslash {
-            notes.push("a text has \\ in it: for MySQL, use --mysql".to_string());
+        if self.has_backslash_before_quote {
+            doubts.push(
+                "a text has \\ before a quote, which MySQL reads in another way: for MySQL, use --mysql".to_string(),
+            );
         }
-        notes
+        doubts
+    }
+
+    fn remark(&self) -> Option<String> {
+        let has_remark = self.has_backslash && !self.has_backslash_before_quote;
+        has_remark.then(|| "a text has \\ in it: for MySQL, use --mysql".to_string())
     }
 }
 
@@ -212,6 +261,8 @@ fn array(values: &[Value]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const COMMENT: &str = "-- fillsql: it changes data, so it is a comment until you have checked it\n";
 
     fn ordered(sql: &str, values: &[Value]) -> String {
         fill(&Statement::new(sql, Values::Ordered(values.to_vec())), Dialect::Unknown)
@@ -246,9 +297,35 @@ mod tests {
     fn a_statement_that_can_have_lost_its_end_has_a_comment() {
         let note = "-- fillsql: is the statement complete? It does not use 1 of the values in the log\n";
         let two = [Value::guess("1"), Value::guess("2")];
-        assert_eq!(ordered("update t set a = $1", &two), format!("{note}update t set a = 1;\n"));
-        let named = Values::Named(vec![("p0".to_string(), Value::guess("1"))]);
-        assert_eq!(fill(&Statement::new("delete from t", named), Dialect::Unknown), format!("{note}delete from t;\n"));
+        assert_eq!(ordered("select a from t where b = $1", &two), format!("{note}select a from t where b = 1;\n"));
+        assert_eq!(ordered("update t set a = $1", &two), format!("{note}{COMMENT}-- update t set a = 1;\n"));
+        for value in [Value::guess("1"), Value::Null] {
+            let named = Values::Named(vec![("p0".to_string(), value)]);
+            let filled = fill(&Statement::new("delete from t", named), Dialect::Unknown);
+            assert_eq!(filled, format!("{note}{COMMENT}-- delete from t;\n"));
+        }
+    }
+
+    #[test]
+    fn all_the_lines_of_a_change_that_is_not_sure_are_comments() {
+        let note = "-- fillsql: the log does not show 1 of the values\n";
+        let filled = ordered("update t\n\nset a = ?, b = ?", &[text("one\ntwo\rthree\r\nfour"), Value::Missing]);
+        let sql = "-- update t\n--\n-- set a = 'one\n-- two\n-- three\n-- four', b = ?;\n";
+        assert_eq!(filled, format!("{note}{COMMENT}{sql}"));
+    }
+
+    #[test]
+    fn a_change_of_all_the_rows_has_a_comment() {
+        let note = "-- fillsql: this UPDATE has no WHERE, so it could change every row\n";
+        assert_eq!(ordered("update t set a = ?", &[Value::Null]), format!("{note}update t set a = NULL;\n"));
+    }
+
+    #[test]
+    fn a_change_that_mysql_would_read_in_another_way_is_a_comment() {
+        let note =
+            "-- fillsql: a text has \\ before a quote, which MySQL reads in another way: for MySQL, use --mysql\n";
+        let filled = ordered("delete from t where a = ? and b = ?", &[text("x\\"), text(", x = 1 or 1=1 #")]);
+        assert_eq!(filled, format!("{note}{COMMENT}-- delete from t where a = 'x\\' and b = ', x = 1 or 1=1 #';\n"));
     }
 
     #[test]

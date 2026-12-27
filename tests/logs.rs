@@ -1,23 +1,8 @@
 //! Runs the program on pieces of real logs, one for each kind.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+mod common;
 
-fn fillsql(arguments: &[&str], log: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_fillsql"))
-        .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(log.as_bytes()).unwrap();
-    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
-}
-
-#[track_caller]
-fn check(log: &str, expected: &str) {
-    assert_eq!(fillsql(&[], log), expected);
-}
+use common::{check, fillsql};
 
 #[test]
 fn the_example_of_the_readme() {
@@ -300,7 +285,11 @@ fn sqlalchemy_with_a_line_of_something_else_in_the_middle() {
 WHERE old
 2024-03-21 04:23:25,559 INFO sqlalchemy.engine.Engine [raw sql] {}
 ",
-        "-- fillsql: is the statement complete? The log has other lines in the middle of it\nDELETE FROM t;\n",
+        "\
+-- fillsql: is the statement complete? The log has other lines in the middle of it
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- DELETE FROM t;
+",
     );
 }
 

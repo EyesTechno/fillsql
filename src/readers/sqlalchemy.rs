@@ -2,7 +2,7 @@ use super::Reader;
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::sql::looks_like_sql;
-use crate::value::{Statement, Value, Values};
+use crate::value::{Doubt, Statement, Value, Values};
 
 /// The log of the engine, where a statement can take several lines:
 /// ```text
@@ -16,8 +16,9 @@ pub struct SqlAlchemy {
     /// The statement that waits for its values.
     sql: Option<String>,
     is_in_statement: bool,
-    /// A line of something else came before the values, so the statement can have more lines after it.
-    is_interrupted: bool,
+    /// A statement whose values had not come when the next one started.
+    without_values: Option<String>,
+    doubt: Option<Doubt>,
 }
 
 const LOGGER: &str = "sqlalchemy.engine";
@@ -33,6 +34,7 @@ impl Reader for SqlAlchemy {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         if let Some((_, sql)) = line.text.split_once(ERROR_SQL) {
             self.start(sql);
+            self.without_values = None;
         } else if let Some((_, values)) = line.text.split_once(ERROR_VALUES) {
             return self.end_with(values.trim_end().trim_end_matches(']'), true);
         } else if let Some(message) = engine_message(line) {
@@ -40,7 +42,10 @@ impl Reader for SqlAlchemy {
         } else if self.is_in_statement && !line.starts_entry() {
             self.go_on(&line.text);
         } else {
-            self.is_interrupted |= self.is_in_statement;
+            // The statement can have more lines after this one, which is of something else.
+            if self.is_in_statement {
+                self.doubt(Doubt::Interrupted);
+            }
             self.is_in_statement = false;
         }
         Vec::new()
@@ -48,6 +53,14 @@ impl Reader for SqlAlchemy {
 
     fn finish(&mut self) -> Vec<Statement> {
         Vec::new()
+    }
+
+    fn is_in_statement(&self) -> bool {
+        self.is_in_statement
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        self.doubt.get_or_insert(doubt);
     }
 }
 
@@ -67,9 +80,9 @@ impl SqlAlchemy {
     }
 
     fn start(&mut self, sql: &str) {
-        self.sql = Some(sql.to_string());
+        self.without_values = self.sql.replace(sql.to_string()).filter(|sql| looks_like_sql(sql));
         self.is_in_statement = true;
-        self.is_interrupted = false;
+        self.doubt = None;
     }
 
     fn go_on(&mut self, text: &str) {
@@ -90,14 +103,15 @@ impl SqlAlchemy {
         }
         // After the values of an error there can be a link to the documentation.
         let node = literal::read(values).map(|(node, _)| node);
-        let mut statements: Vec<Statement> = match node {
+        let statements: Vec<Statement> = match node {
             Some(node) => sets_of_values(node).into_iter().map(|values| Statement::new(sql, values)).collect(),
             None => vec![Statement::without_values(sql)],
         };
-        for statement in &mut statements {
-            statement.is_interrupted = self.is_interrupted;
-        }
-        statements
+        // The engine writes the values after each statement, but not the names of the threads. Two loggers can write
+        // the same statement twice.
+        let is_mixed = self.without_values.take().is_some_and(|before| before.trim_end() != sql.trim_end());
+        let doubt = self.doubt.or(is_mixed.then_some(Doubt::Mixed));
+        statements.into_iter().map(|statement| statement.with_doubt(doubt)).collect()
     }
 }
 

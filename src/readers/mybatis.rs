@@ -1,7 +1,7 @@
 use super::Reader;
 use crate::line::Line;
-use crate::sql::{self, looks_like_sql};
-use crate::value::{is_number, Statement, Value, Values};
+use crate::sql::{self, continues_sql, looks_like_sql};
+use crate::value::{is_number, Doubt, Statement, Value, Values};
 
 /// ```text
 /// ==>  Preparing: select * from users where id = ? and name = ?
@@ -10,6 +10,8 @@ use crate::value::{is_number, Statement, Value, Values};
 #[derive(Default)]
 pub struct MyBatis {
     prepared: Vec<Prepared>,
+    /// The last line was part of the newest statement.
+    is_in_statement: bool,
     /// Values that go on in the next line, because one of them has a line break.
     unfinished: Option<(String, String)>,
 }
@@ -18,6 +20,7 @@ struct Prepared {
     thread: String,
     sql: String,
     has_run: bool,
+    doubt: Option<Doubt>,
 }
 
 const PREPARING: &str = "Preparing:";
@@ -31,10 +34,18 @@ impl Reader for MyBatis {
         if let Some((_, sql)) = line.text.split_once(PREPARING) {
             let thread = line.thread_before(PREPARING);
             let finished = self.take(&thread);
-            if looks_like_sql(sql) {
-                self.prepared.push(Prepared { thread, sql: sql.trim().to_string(), has_run: false });
+            // Without the names of the threads, the values that come now can be those of the statement before.
+            let is_other = |before: &Statement| before.sql != sql.trim();
+            let is_mixed = thread.is_empty() && finished.as_ref().is_some_and(is_other);
+            self.is_in_statement = looks_like_sql(sql);
+            if self.is_in_statement {
+                let doubt = is_mixed.then_some(Doubt::Mixed);
+                self.prepared.push(Prepared { thread, sql: sql.trim().to_string(), has_run: false, doubt });
             }
             return finished.into_iter().collect();
+        }
+        if self.go_on(line) {
+            return Vec::new();
         }
         if let Some((_, values)) = line.text.split_once(PARAMETERS) {
             return self.read_values(line.thread_before(PARAMETERS), values.trim_start().to_string());
@@ -49,7 +60,23 @@ impl Reader for MyBatis {
 
     fn finish(&mut self) -> Vec<Statement> {
         let waiting = self.prepared.drain(..).filter(|prepared| !prepared.has_run);
-        waiting.map(|prepared| Statement::without_values(&prepared.sql)).collect()
+        waiting.map(Prepared::without_values).collect()
+    }
+
+    fn is_in_statement(&self) -> bool {
+        self.is_in_statement
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        for prepared in &mut self.prepared {
+            prepared.doubt.get_or_insert(doubt);
+        }
+    }
+}
+
+impl Prepared {
+    fn without_values(self) -> Statement {
+        Statement::without_values(&self.sql).with_doubt(self.doubt)
     }
 }
 
@@ -58,7 +85,18 @@ impl MyBatis {
     fn take(&mut self, thread: &str) -> Option<Statement> {
         let at = self.prepared.iter().position(|prepared| prepared.thread == thread)?;
         let prepared = self.prepared.remove(at);
-        (!prepared.has_run).then(|| Statement::without_values(&prepared.sql))
+        (!prepared.has_run).then(|| prepared.without_values())
+    }
+
+    /// MyBatis writes a statement in one line, but what copies the log can cut it in several.
+    fn go_on(&mut self, line: &Line) -> bool {
+        let is_end = line.starts_entry() || line.text.contains(PARAMETERS) || !continues_sql(&line.text);
+        self.is_in_statement &= !is_end;
+        if let Some(prepared) = self.prepared.last_mut().filter(|_| self.is_in_statement) {
+            prepared.sql.push('\n');
+            prepared.sql.push_str(&line.text);
+        }
+        self.is_in_statement
     }
 
     /// A batch has one statement and several lines with values, so the statement stays.
@@ -69,6 +107,9 @@ impl MyBatis {
             return Vec::new();
         };
         let prepared = &mut self.prepared[at];
+        if own.is_none() && !thread.is_empty() && !prepared.thread.is_empty() {
+            prepared.doubt.get_or_insert(Doubt::Mixed);
+        }
         let places = sql::count_places(&sql::split(&prepared.sql, &Values::Ordered(Vec::new())));
         let values = split_values(&text);
         if values.len() < places && !text.is_empty() && !ends_value(&text) {
@@ -76,7 +117,8 @@ impl MyBatis {
             return Vec::new();
         }
         prepared.has_run = true;
-        vec![Statement::new(&prepared.sql, Values::Ordered(values.iter().map(|value| typed_value(value)).collect()))]
+        let values = Values::Ordered(values.iter().map(|value| typed_value(value)).collect());
+        vec![Statement::new(&prepared.sql, values).with_doubt(prepared.doubt)]
     }
 }
 

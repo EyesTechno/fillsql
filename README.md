@@ -71,7 +71,25 @@ A value in the wrong place would be worse than no value. If the log does not hav
 SELECT "Id" FROM "Users" WHERE "CreatedAt" < @now;
 ```
 
-If a value has no place, or other lines are in the middle of the statement, a comment asks if the statement is complete: it could have lost its `WHERE`.
+A `DELETE` that lost its `WHERE` would empty the table. So if a statement changes data and something is not sure, all of it is a comment, and you decide:
+
+```sql
+-- fillsql: is the statement complete? The log has other lines in the middle of it
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- DELETE FROM sessions;
+```
+
+That is for a statement that:
+
+- has more or fewer values than places, or a value that the log does not show;
+- has other lines in the middle, or ends in the middle: with an open parenthesis, a comma, `WHERE` or `...`;
+- is in a line that is as long as the longest one that some loggers write, such as 1,024 or 16,384 bytes, or in a last line without its end;
+- can have the values of another statement, because two of them come before the values and the log does not have the names of the threads;
+- has a `\` before a quote, which MySQL reads in another way.
+
+A `DELETE` or an `UPDATE` that looks complete and has no `WHERE` is ready to run, with a comment that says it.
+
+If the log has nothing after a statement that says that it is whole, such as its values, and it changes data, it is printed five lines later, because the rest of it can come after a line of another thread. A log that was cut just between two conditions, `WHERE a = 1` and `AND b = 2`, looks complete if nothing of the above is there: read a statement before you run it.
 
 If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle, which joins the values with commas, if one of them has a comma.
 
@@ -102,7 +120,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
 - Rails with MySQL and Django already write the values in the statement, so there is nothing to fill.
 
-Logs have personal data, and so will the result. A log can also have a `DELETE`: read a statement before you run it.
+Logs have personal data, and so will the result.
 
 If you only need PostgreSQL logs, [pgBadger](https://github.com/darold/pgbadger) can do it too, with `--dump-all-queries`.
 
@@ -112,7 +130,7 @@ If you only need PostgreSQL logs, [pgBadger](https://github.com/darold/pgbadger)
 cargo test
 ```
 
-`src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places and `src/fill.rs` writes the values. If it reads a log wrongly, open an issue with the lines, after changing the private values.
+`src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places, `src/fill.rs` writes the values and `src/change.rs` looks for changes that are not complete. If it reads a log wrongly, open an issue with the lines, after changing the private values.
 
 ## Licence
 

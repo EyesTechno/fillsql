@@ -1,7 +1,7 @@
 use super::Reader;
 use crate::line::Line;
 use crate::sql::{continues_after_gap, without_first_comments};
-use crate::value::{is_number, Statement, Value, Values};
+use crate::value::{is_number, Doubt, Statement, Value, Values};
 
 /// The values come first, and the statement is in the lines after them:
 /// ```text
@@ -20,6 +20,7 @@ struct Command {
     margin: Option<usize>,
     /// The last line was empty: the statement can end there, or have `-- a tag` before the empty line.
     has_gap: bool,
+    doubt: Option<Doubt>,
 }
 
 /// `@p1='a' (Size = 4000) (DbType = String)`
@@ -62,6 +63,16 @@ impl Reader for EfCore {
     fn finish(&mut self) -> Vec<Statement> {
         self.current.take().and_then(Command::statement).into_iter().collect()
     }
+
+    fn is_in_statement(&self) -> bool {
+        self.current.is_some()
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        if let Some(command) = &mut self.current {
+            command.doubt.get_or_insert(doubt);
+        }
+    }
 }
 
 impl Command {
@@ -100,7 +111,11 @@ impl Command {
             };
             (parameter.name.clone(), value)
         });
-        is_statement.then(|| Statement::new(self.sql.trim(), Values::Named(values.collect())))
+        // The values come before the statement, so they do not say that it is whole.
+        is_statement.then(|| Statement {
+            is_end_known: false,
+            ..Statement::new(self.sql.trim(), Values::Named(values.collect())).with_doubt(self.doubt)
+        })
     }
 }
 
@@ -157,6 +172,7 @@ fn read_command(text: &str) -> Option<Command> {
         sql: String::new(),
         margin: Some(margin_of(text)).filter(|margin| *margin > 0),
         has_gap: false,
+        doubt: None,
     };
     let sql = after.split_once(']').map_or("", |(_, sql)| sql).trim();
     if !sql.is_empty() {

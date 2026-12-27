@@ -1,7 +1,7 @@
 //! One reader for each kind of log. All of them see every line, and each one knows its own.
 
 use crate::line::Line;
-use crate::value::Statement;
+use crate::value::{Doubt, Statement};
 
 mod efcore;
 mod hibernate;
@@ -10,6 +10,9 @@ mod params;
 mod postgres;
 mod rails;
 mod sqlalchemy;
+mod waiting;
+
+use waiting::Waiting;
 
 pub trait Reader {
     /// Reads one line and returns the statements that are complete with it.
@@ -17,13 +20,22 @@ pub trait Reader {
 
     /// Returns what was waiting for more lines when the log ends.
     fn finish(&mut self) -> Vec<Statement>;
+
+    /// Is the last line part of a statement that can go on in the next one?
+    fn is_in_statement(&self) -> bool;
+
+    /// The statements that are not finished yet could have lost a part.
+    fn doubt(&mut self, doubt: Doubt);
 }
 
-pub struct Readers(Vec<Box<dyn Reader>>);
+pub struct Readers {
+    readers: Vec<Box<dyn Reader>>,
+    waiting: Waiting,
+}
 
 impl Readers {
     pub fn new() -> Readers {
-        Readers(vec![
+        let readers: Vec<Box<dyn Reader>> = vec![
             Box::<hibernate::Hibernate>::default(),
             Box::<mybatis::MyBatis>::default(),
             Box::<sqlalchemy::SqlAlchemy>::default(),
@@ -31,14 +43,39 @@ impl Readers {
             Box::<params::Params>::default(),
             Box::<efcore::EfCore>::default(),
             Box::<postgres::Postgres>::default(),
-        ])
+        ];
+        Readers { readers, waiting: Waiting::default() }
     }
 
     pub fn read(&mut self, line: &Line) -> Vec<Statement> {
-        self.0.iter_mut().flat_map(|reader| reader.read(line)).collect()
+        self.waiting.count_line();
+        for statement in self.readers.iter_mut().flat_map(|reader| reader.read(line)) {
+            self.waiting.add(statement);
+        }
+        let is_expected = self.readers.iter().any(|reader| reader.is_in_statement());
+        if line.is_loose_sql() && !is_expected {
+            self.doubt(Doubt::Interrupted, |_| true);
+        }
+        if line.is_full {
+            self.doubt(Doubt::LongLine, |reader| reader.is_in_statement());
+        }
+        if !line.has_end {
+            self.doubt(Doubt::LogCut, |reader| reader.is_in_statement());
+        }
+        self.waiting.take_ready()
     }
 
     pub fn finish(&mut self) -> Vec<Statement> {
-        self.0.iter_mut().flat_map(|reader| reader.finish()).collect()
+        for statement in self.readers.iter_mut().flat_map(|reader| reader.finish()) {
+            self.waiting.add(statement);
+        }
+        self.waiting.take_all()
+    }
+
+    fn doubt(&mut self, doubt: Doubt, is_affected: impl Fn(&dyn Reader) -> bool) {
+        for reader in self.readers.iter_mut().filter(|reader| is_affected(reader.as_ref())) {
+            reader.doubt(doubt);
+        }
+        self.waiting.doubt(doubt);
     }
 }

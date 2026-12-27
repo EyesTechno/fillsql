@@ -37,22 +37,41 @@ pub enum Values {
     Named(Vec<(String, Value)>),
 }
 
+/// Why what the log has could be only a part of the statement, or not be its values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Doubt {
+    /// The log has other lines where the end of the statement could be.
+    Interrupted,
+    /// Two statements came before the values, and nothing says whose they are.
+    Mixed,
+    /// One of its lines is as long as the longest one that some loggers write.
+    LongLine,
+    /// It is in the last line of the log, which has no end.
+    LogCut,
+}
+
 /// A statement as the log has it, and its values.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Statement {
     pub sql: String,
     pub values: Values,
-    /// The log has other lines where the end of the statement could be.
-    pub is_interrupted: bool,
+    pub doubt: Option<Doubt>,
+    /// Something in the log, such as the values, comes after the whole statement.
+    pub is_end_known: bool,
 }
 
 impl Statement {
+    /// A statement with the values that the log has after it.
     pub fn new(sql: &str, values: Values) -> Statement {
-        Statement { sql: sql.trim().to_string(), values, is_interrupted: false }
+        Statement { sql: sql.trim().to_string(), values, doubt: None, is_end_known: true }
     }
 
     pub fn without_values(sql: &str) -> Statement {
-        Statement::new(sql, Values::Ordered(Vec::new()))
+        Statement { is_end_known: false, ..Statement::new(sql, Values::Ordered(Vec::new())) }
+    }
+
+    pub fn with_doubt(self, doubt: Option<Doubt>) -> Statement {
+        Statement { doubt, ..self }
     }
 }
 

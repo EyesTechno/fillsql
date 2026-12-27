@@ -1,31 +1,71 @@
 use super::Reader;
+use crate::change::needs_more;
 use crate::line::Line;
 use crate::literal::{self, Node};
-use crate::sql::looks_like_sql;
-use crate::value::{Statement, Value, Values};
+use crate::sql::{is_piece_of_sql, looks_like_sql};
+use crate::value::{Doubt, Statement, Value, Values};
 
 /// `User Load (0.3ms)  SELECT ... WHERE "id" = $1 LIMIT $2  [["id", 1], ["LIMIT", 1]]`
+///
+/// A statement that the program wrote in several lines is in several lines here too.
 #[derive(Default)]
-pub struct Rails;
+pub struct Rails {
+    sql: Option<String>,
+    doubt: Option<Doubt>,
+}
 
 const AFTER_TIME: &str = "ms) ";
 const VALUES_START: &str = " [[";
 
 impl Reader for Rails {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
-        let Some((before, sql)) = line.text.split_once(AFTER_TIME) else {
-            return Vec::new();
-        };
-        let has_time = before.rsplit('(').next().is_some_and(|time| time.trim().parse::<f64>().is_ok());
-        if !has_time || !looks_like_sql(sql) {
-            return Vec::new();
+        if let Some(sql) = statement_after_time(&line.text) {
+            let finished = self.finish();
+            return finished.into_iter().chain(self.go_on(sql.to_string())).collect();
         }
-        vec![with_values(sql).unwrap_or_else(|| Statement::without_values(sql))]
+        match self.sql.take() {
+            Some(sql) if !line.starts_entry() && (is_piece_of_sql(&line.text) || needs_more(&sql)) => {
+                self.go_on(format!("{sql}\n{}", line.text)).into_iter().collect()
+            }
+            sql => {
+                self.sql = sql;
+                self.finish()
+            }
+        }
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        Vec::new()
+        let doubt = self.doubt.take();
+        let statement = self.sql.take().map(|sql| Statement::without_values(&sql).with_doubt(doubt));
+        statement.into_iter().collect()
     }
+
+    fn is_in_statement(&self) -> bool {
+        self.sql.is_some()
+    }
+
+    fn doubt(&mut self, doubt: Doubt) {
+        if self.sql.is_some() {
+            self.doubt.get_or_insert(doubt);
+        }
+    }
+}
+
+impl Rails {
+    /// Returns the statement if its values are here. If not, the next line can have more of it.
+    fn go_on(&mut self, sql: String) -> Option<Statement> {
+        let Some(statement) = with_values(&sql) else {
+            self.sql = Some(sql);
+            return None;
+        };
+        Some(statement.with_doubt(self.doubt.take()))
+    }
+}
+
+fn statement_after_time(text: &str) -> Option<&str> {
+    let (before, sql) = text.split_once(AFTER_TIME)?;
+    let has_time = before.rsplit('(').next().is_some_and(|time| time.trim().parse::<f64>().is_ok());
+    (has_time && looks_like_sql(sql)).then_some(sql)
 }
 
 /// The values are the last thing in the line. A `[[` before them can be part of the statement.

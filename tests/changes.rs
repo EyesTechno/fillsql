@@ -1,0 +1,154 @@
+//! A statement that changes data and can have lost a part, such as its `WHERE`, is printed as a comment.
+
+mod common;
+
+use common::{check, fillsql};
+
+const INTERRUPTED: &str = "-- fillsql: is the statement complete? The log has other lines in the middle of it\n";
+const MIXED: &str = "-- fillsql: are these its values? The log has two statements before them\n";
+const COMMENT: &str = "-- fillsql: it changes data, so it is a comment until you have checked it\n";
+
+#[track_caller]
+fn check_comment(log: &str, reason: &str, sql: &str) {
+    check(log, &format!("{reason}{COMMENT}-- {sql};\n"));
+}
+
+#[test]
+fn a_where_after_a_line_of_something_else() {
+    check_comment(
+        "\
+10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t
+10:00 INFO something else
+WHERE a = ?
+10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)
+",
+        &format!("{INTERRUPTED}-- fillsql: not filled, because it has 0 places and the log has 1 values\n"),
+        "DELETE FROM t",
+    );
+}
+
+#[test]
+fn half_of_a_where() {
+    let start = "10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t WHERE a = ?\n10:00 INFO something else\n";
+    let values = "10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)\n";
+    for rest in ["AND b = 2", "and b = 2", "  LIMIT 1", "or c in (select 1)"] {
+        check_comment(&format!("{start}{rest}\n{values}"), INTERRUPTED, "DELETE FROM t WHERE a = 5");
+    }
+    check(&format!("{start}{values}"), "DELETE FROM t WHERE a = 5;\n");
+}
+
+#[test]
+fn the_rest_of_a_statement_that_has_already_ended() {
+    let other = "10:00:00 INFO something else\n";
+    for start in [
+        "query: UPDATE t SET a = 1 WHERE b = 1\n",
+        "Hibernate: UPDATE t SET a = 1 WHERE b = 1\n",
+        "  User Update All (0.3ms)  UPDATE t SET a = 1 WHERE b = 1\n",
+        "Executed DbCommand (1ms) [Parameters=[@p0='1'], CommandType='Text']\nUPDATE t SET a = @p0 WHERE b = 1\n",
+        "10:00:00 UTC [7] LOG:  execute S_1: UPDATE t SET a = 1 WHERE b = 1\n",
+    ] {
+        check_comment(&format!("{start}{other}AND c = 2\n"), INTERRUPTED, "UPDATE t SET a = 1 WHERE b = 1");
+        check(&format!("{start}{other}"), "UPDATE t SET a = 1 WHERE b = 1;\n");
+    }
+}
+
+#[test]
+fn a_statement_goes_on_in_the_next_lines() {
+    let expected = "DELETE FROM t\nWHERE level = 'ERROR'\nAND b = 5;\n";
+    let sql = "DELETE FROM t\nWHERE level = 'ERROR'\nAND b =";
+    check(&format!("DEBUG ==>  Preparing: {sql} ?\nDEBUG ==> Parameters: 5(Integer)\n"), expected);
+    check(&format!("  Old Load (0.3ms)  {sql} $1  [[\"b\", 5]]\n"), expected);
+    check(&format!("  Old Load (0.3ms)  {sql} 5\n  ↳ app/models/old.rb:5\n"), expected);
+    check(&format!("query: {sql} $1 -- PARAMETERS: [5]\n"), expected);
+}
+
+#[test]
+fn a_line_that_the_logger_cut() {
+    let note =
+        "-- fillsql: is the statement complete? Its line is as long as the longest one that some loggers write\n";
+    let start = "query: DELETE FROM t WHERE a = 1";
+    let line = |length: usize| format!("{start}{}\n", "0".repeat(length - start.len()));
+    let sql = |length: usize| line(length)["query: ".len()..length].to_string();
+    check_comment(&line(2048), note, &sql(2048));
+    check(&line(2000), &format!("{};\n", sql(2000)));
+}
+
+#[test]
+fn a_statement_that_ends_in_the_middle() {
+    let note = "-- fillsql: is the statement complete? It ends in the middle or has ... in it\n";
+    for sql in ["DELETE FROM t WHERE a IN (1, 2", "DELETE FROM t WHERE", "UPDATE t SET ... WHERE a = 1"] {
+        check_comment(&format!("query: {sql}\n"), note, sql);
+    }
+    check_comment("{ query: 'DELETE FROM t'... 90 more characters }\n", note, "DELETE FROM t ...");
+}
+
+#[test]
+fn the_log_ends_in_the_middle_of_a_line() {
+    let note = "-- fillsql: is the statement complete? The log ends in the middle of its line\n";
+    check_comment("query: DELETE FROM t WHERE a = 1", note, "DELETE FROM t WHERE a = 1");
+    check("query: DELETE FROM t WHERE a = 1\n", "DELETE FROM t WHERE a = 1;\n");
+    check("query: DELETE FROM t WHERE a = $1 -- PARAMETERS: [1]", "DELETE FROM t WHERE a = 1;\n");
+}
+
+#[test]
+fn a_whole_change_without_where() {
+    let expected = "-- fillsql: this DELETE has no WHERE, so it could change every row\nDELETE FROM t;\n";
+    check("query: DELETE FROM t\n", expected);
+    check("10:00 DEBUG M - ==>  Preparing: DELETE FROM t\n10:00 DEBUG M - ==> Parameters: \n", expected);
+}
+
+#[test]
+fn values_that_can_be_of_another_statement() {
+    let mixed = "\
+==>  Preparing: DELETE FROM a WHERE id = ?
+==>  Preparing: DELETE FROM b WHERE id = ?
+==> Parameters: 1(Integer)
+";
+    let without_values = format!(
+        "-- fillsql: the log has no values for this statement, which needs 1\n{COMMENT}-- DELETE FROM a WHERE id = ?;\n"
+    );
+    check(mixed, &format!("{without_values}{MIXED}{COMMENT}-- DELETE FROM b WHERE id = 1;\n"));
+    let console = "\
+Hibernate: DELETE FROM a WHERE id = ?
+Hibernate: DELETE FROM b WHERE id = ?
+TRACE [exec-1] o.h.t.d.s.BasicBinder : binding parameter [1] as [BIGINT] - [1]
+";
+    check(console, &format!("{without_values}{MIXED}{COMMENT}-- DELETE FROM b WHERE id = 1;\n"));
+    let two_threads = "\
+Hibernate: DELETE FROM a WHERE id = ? AND b = ?
+TRACE [exec-1] o.h.t.d.s.BasicBinder : binding parameter [1] as [BIGINT] - [1]
+TRACE [exec-2] o.h.t.d.s.BasicBinder : binding parameter [2] as [BIGINT] - [2]
+";
+    check_comment(two_threads, MIXED, "DELETE FROM a WHERE id = 1 AND b = 2");
+    let other_thread = "\
+10:00 DEBUG [exec-1] M : ==>  Preparing: DELETE FROM a WHERE id = ?
+10:00 DEBUG [exec-2] M : ==> Parameters: 1(Integer)
+";
+    check_comment(other_thread, MIXED, "DELETE FROM a WHERE id = 1");
+    let engine = "INFO sqlalchemy.engine.Engine";
+    check_comment(
+        &format!("{engine} DELETE FROM a WHERE id = ?\n{engine} DELETE FROM b WHERE id = ?\n{engine} [raw sql] (1,)\n"),
+        MIXED,
+        "DELETE FROM b WHERE id = 1",
+    );
+}
+
+#[test]
+fn two_loggers_that_write_the_same_statement() {
+    let statement = "INFO sqlalchemy.engine.Engine DELETE FROM t\nWHERE id = ?\n";
+    let values = "INFO sqlalchemy.engine.Engine (1,)\n";
+    check(&format!("{statement}{statement}{values}{values}"), "DELETE FROM t\nWHERE id = 1;\n");
+}
+
+#[test]
+fn the_statements_after_a_change_that_waits_keep_their_order() {
+    let log = "query: DELETE FROM t WHERE a = 1\nquery: SELECT 1\nquery: SELECT 2\n";
+    check(log, "DELETE FROM t WHERE a = 1;\nSELECT 1;\nSELECT 2;\n");
+}
+
+#[test]
+fn a_select_is_never_a_comment() {
+    let note = "-- fillsql: not filled, because it has 2 places and the log has 1 values\n";
+    let log = "query: SELECT a FROM t WHERE b = ? AND c = ? FOR UPDATE -- PARAMETERS: [1]\n";
+    assert_eq!(fillsql(&[], log), format!("{note}SELECT a FROM t WHERE b = ? AND c = ? FOR UPDATE;\n"));
+}
