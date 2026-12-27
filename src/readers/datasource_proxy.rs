@@ -40,7 +40,8 @@ fn values_of(row: &str, places: usize) -> Vec<Value> {
     }
 }
 
-fn value_of(text: &str) -> Value {
+/// A value of Java that the log has without quotes.
+pub fn value_of(text: &str) -> Value {
     match text {
         "null" => Value::Null,
         "true" => Value::boolean(true),

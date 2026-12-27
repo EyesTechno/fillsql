@@ -41,7 +41,7 @@ impl Node {
             Node::Text(text) => Value::Text(text),
             Node::Bytes(bytes) => Value::Bytes(bytes),
             Node::Bare(text) => bare_value(&text),
-            Node::List(nodes) => Value::List(nodes.into_iter().map(Node::into_value).collect()),
+            Node::List(nodes) => Value::list(nodes.into_iter().map(Node::into_value).collect()),
             Node::Tuple(nodes) => Value::Tuple(nodes.into_iter().map(Node::into_value).collect()),
             Node::Map(pairs, source) => map_value(&pairs, source),
         }

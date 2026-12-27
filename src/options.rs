@@ -10,10 +10,10 @@ Turns the SQL in your logs into SQL that you can run.
 It finds the statements with ?, $1, :name or @p0 and the values that the log has for them, and
 prints the statements with the values in their place. It never runs them.
 
-It reads the logs of Hibernate, Spring JDBC, MyBatis, SQLAlchemy, Rails, TypeORM, Drizzle,
-Prisma, Sequelize, Knex, Entity Framework Core, NHibernate, Doctrine, Laravel, Django, GORM, pgx,
-sqlx, jOOQ, P6Spy, datasource-proxy and PostgreSQL, without being told which one, also inside
-JSON or syslog.
+It reads the logs of Hibernate, EclipseLink, Spring JDBC, MyBatis, SQLAlchemy, Rails, TypeORM,
+Drizzle, Prisma, Sequelize, Knex, MikroORM, Entity Framework Core, NHibernate, Doctrine, Laravel,
+Django, peewee, Ecto, GORM, pgx, sqlx, jOOQ, P6Spy, datasource-proxy and PostgreSQL, without being
+told which one, also inside JSON or syslog.
 
 Options:
   --mysql        write \\ in texts as \\\\, as MySQL and MariaDB need. Without it, only statements

@@ -8,6 +8,8 @@ mod bound;
 mod datasource_proxy;
 mod django;
 mod doctrine;
+mod eclipselink;
+mod ecto;
 mod efcore;
 mod gorm;
 mod hibernate;
@@ -16,11 +18,13 @@ mod knex;
 mod laravel_error;
 mod logfmt;
 mod marked;
+mod mikro_orm;
 mod monolog;
 mod mybatis;
 mod nhibernate;
 mod p6spy;
 mod params;
+mod peewee;
 mod postgres;
 mod query_log;
 mod rails;
@@ -60,10 +64,13 @@ impl Readers {
         let readers: Vec<Box<dyn Reader>> = vec![
             Box::<hibernate::Hibernate>::default(),
             Box::<spring_jdbc::SpringJdbc>::default(),
+            Box::<eclipselink::EclipseLink>::default(),
             Box::<mybatis::MyBatis>::default(),
             Box::<sqlalchemy::SqlAlchemy>::default(),
             Box::new(Marked::new(&rails::RAILS)),
             Box::new(Marked::new(&django::DJANGO)),
+            Box::<peewee::Peewee>::default(),
+            Box::new(Marked::new(&ecto::ECTO)),
             Box::new(Marked::new(&gorm::GORM)),
             Box::new(Marked::new(&monolog::MONOLOG)),
             Box::<monolog::MonologContext>::default(),
@@ -77,6 +84,7 @@ impl Readers {
             Box::<params::Params>::default(),
             Box::new(Marked::new(&sequelize::SEQUELIZE)),
             Box::<knex::Knex>::default(),
+            Box::new(Marked::new(&mikro_orm::MIKRO_ORM)),
             Box::<logfmt::Logfmt>::default(),
             Box::<efcore::EfCore>::default(),
             Box::new(Marked::new(&nhibernate::NHIBERNATE)),

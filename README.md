@@ -54,6 +54,7 @@ You do not have to say which one it is, and one log can have several.
 | Log | What it looks for |
 | --- | --- |
 | Hibernate 5 and 6, Spring Data JPA | `org.hibernate.SQL` or `Hibernate:`, and `binding parameter [1] as [BIGINT] - [42]` |
+| EclipseLink | `[EL Fine]: sql: ...--Connection(2)--SELECT ... ?` and `bind => [42, Ann]` |
 | Spring JDBC (`JdbcTemplate`), Spring Data JDBC | `Executing prepared SQL statement [select ... ?]` and `Setting SQL statement parameter value: column index 1, parameter value [42], ...` |
 | MyBatis, MyBatis-Plus | `==>  Preparing: ...` and `==> Parameters: 42(Integer), Ann(String)` |
 | SQLAlchemy | `sqlalchemy.engine.Engine ...` and `[generated in 0.0001s] (42, 'Ann')`, and the `[SQL: ...]` of its errors |
@@ -61,6 +62,7 @@ You do not have to say which one it is, and one log can have several.
 | TypeORM | `query: SELECT ... $1 -- PARAMETERS: [42]` |
 | Sequelize | `Executing (default): SELECT ... $1; 42, "Ann"` |
 | Knex | the `sql` and `bindings` of its `query` event, printed as an object, and `knex:query` with `knex:bindings` |
+| MikroORM | `[query] select ... where "id" = 42 [took 2 ms, 1 result]`, which has the values in the statement already |
 | Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
@@ -70,6 +72,8 @@ You do not have to say which one it is, and one log can have several.
 | pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |
 | sqlx (Rust) | `sqlx::query ... db.statement="SELECT ..."`, which has no values |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
+| peewee | `('SELECT ... ?', [42])` |
+| Ecto (Elixir) | `QUERY OK source="users" db=0.4ms` and, in the next line, `SELECT ... $1 [42]` |
 | GORM | `[0.269ms] [rows:1] SELECT ... WHERE id = 42`, which has them too |
 | jOOQ | `Executing query : ...` and `-> with bind values : ...`, which has them too |
 | datasource-proxy | `Query:["select ... ?"], Params:[(42,Ann)]` |
@@ -90,6 +94,8 @@ Some of them do not write the values until you ask:
 - **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
 - **Prisma:** `log: [{ emit: 'event', level: 'query' }]`, and `prisma.$on('query', (event) => console.log(event))`.
 - **Sequelize:** `logQueryParameters: true`.
+- **EclipseLink:** `eclipselink.logging.level.sql` as `FINE` and `eclipselink.logging.parameters` as `true`.
+- **MikroORM:** `debug: ['query', 'query-params']`.
 - **Knex:** `debug: true`, or `DEBUG=knex:query,knex:bindings`.
 - **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
 - **Laravel:** `DB::enableQueryLog();` before the queries and `dd(DB::getQueryLog());` after them, or `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
@@ -132,7 +138,7 @@ A `DELETE` or an `UPDATE` that looks complete and has no `WHERE` is ready to run
 
 If the log has nothing after a statement that says that it is whole, such as its values, and it changes data, it is printed five lines later, because the rest of it can come after a line of another thread. A log that was cut just between two conditions, `WHERE a = 1` and `AND b = 2`, looks complete if nothing of the above is there: read a statement before you run it.
 
-If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle or a log of datasource-proxy, which join the values with commas, if one of them has a comma.
+If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle or a log of datasource-proxy or EclipseLink, which join the values with commas, if one of them has a comma.
 
 MySQL and MariaDB need `\\` where the other databases need `\`. `fillsql` writes it when the statement has names in backticks. For other statements, use `--mysql`; if you need to decide, a comment tells you.
 
@@ -176,7 +182,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - `print_r` writes a null, a false and an empty text in the same way: they stay as a place with a comment. And `dump` writes a tab as `\t`, so in a value it stays as those two letters.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`, have the texts without quotes. `fillsql` puts them, but a text that looks like SQL can end in the wrong place, so there is always a comment. If a row has more values than columns, because of a comma, the texts stay without quotes.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
-- With datasource-proxy, a text such as `42` looks like a number, because it writes no quotes. And a line with several different statements in one batch is not read.
+- With datasource-proxy and EclipseLink, a text such as `42` looks like a number, because they write no quotes. And a line with several different statements in one batch is not read.
 - The formats that you can write for P6Spy, other than its own ones.
 - The bytes that GORM writes as `<binary>` are a place with a comment.
 
