@@ -7,6 +7,7 @@ use crate::value::{Doubt, Statement, Value, Values};
 /// ```text
 /// LOG:  execute <unnamed>: SELECT * FROM users WHERE id = $1
 /// DETAIL:  parameters: $1 = '42'
+/// LOG:  statement: SELECT * FROM users WHERE id = 42
 /// ```
 #[derive(Default)]
 pub struct Postgres {
@@ -115,14 +116,21 @@ fn without_tab(text: &str) -> &str {
     text.strip_prefix('\t').unwrap_or(text)
 }
 
-/// `duration: 0.030 ms  execute S_1/C_2: SELECT ...`. The same statement also has a `parse` and a `bind`.
+/// `execute S_1/C_2: SELECT ...` or `statement: SELECT ...`, and before it there can be `duration: 0.030 ms`. The same
+/// statement also has a `parse` and a `bind`.
 fn executed_sql(message: &str) -> Option<&str> {
-    let (before, after) = message.split_once("execute ")?;
-    let is_start = before.trim().is_empty() || before.trim_start().starts_with("duration:");
-    let (_, sql) = after.split_once(':')?;
+    let message = message.trim_start();
+    let action = match message.strip_prefix("duration:") {
+        Some(duration) => duration.split_once(" ms ")?.1.trim_start(),
+        None => message,
+    };
+    let sql = match action.strip_prefix("statement:") {
+        Some(sql) => sql,
+        None => action.strip_prefix("execute ")?.split_once(':')?.1,
+    };
     let sql = sql.trim_start();
     // The statement can start in the next line.
-    (is_start && (sql.is_empty() || looks_like_sql(sql))).then_some(sql)
+    (sql.is_empty() || looks_like_sql(sql)).then_some(sql)
 }
 
 /// `$1 = 'it''s', $2 = NULL`
