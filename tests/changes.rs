@@ -58,6 +58,13 @@ fn a_sum_at_the_end_is_not_the_time_of_the_logger() {
 }
 
 #[test]
+fn a_value_never_goes_into_a_text_with_an_escaped_quote() {
+    let sql = r"DELETE FROM t WHERE a = 'it\'s ?' AND b = ? AND c = 'x'";
+    let expected = r"DELETE FROM t WHERE a = 'it\'s ?' AND b = 7 AND c = 'x';";
+    check(&format!("==>  Preparing: {sql}\n==> Parameters: 7(Integer)\n"), &format!("{expected}\n"));
+}
+
+#[test]
 fn half_of_a_where() {
     let start = "10:00 DEBUG c.e.M.del - ==>  Preparing: DELETE FROM t WHERE a = ?\n10:00 INFO something else\n";
     let values = "10:00 DEBUG c.e.M.del - ==> Parameters: 5(Integer)\n";
