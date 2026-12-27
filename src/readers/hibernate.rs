@@ -120,13 +120,22 @@ impl Hibernate {
 fn start_of_statement(line: &Line) -> Option<(String, Source, &str)> {
     for logger in LOGGERS {
         if let Some(sql) = line.message_after(logger) {
-            return Some((line.thread_around(logger), Source::Logger, sql));
+            return Some((line.thread_around(logger), Source::Logger, without_location(sql)));
         }
     }
     // `NHibernate:` is another program.
     let after_mark = line.text.split_once(CONSOLE).filter(|(before, _)| !before.ends_with('N')).map(|(_, sql)| sql);
     let sql = after_mark.or_else(|| line.text.trim_start().strip_prefix(CONSOLE_WITH_COLOURS))?;
     Some((String::new(), Source::Console, sql))
+}
+
+/// The format of a log can have the place in the program after the logger: `org.hibernate.SQL Line:135 : select 1`.
+fn without_location(message: &str) -> &str {
+    let is_location = |text: &str| text.split_whitespace().count() == 1;
+    match message.split_once(" : ") {
+        Some((location, sql)) if is_location(location) && looks_like_sql(sql) => sql,
+        _ => message,
+    }
 }
 
 fn has_time_taken(text: &str) -> bool {

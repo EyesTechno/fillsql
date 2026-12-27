@@ -368,6 +368,36 @@ insert into `users` (`id`, `data`) values (1, '{\"a\":\"\\\\n\"}');
 }
 
 #[test]
+fn hibernate_with_the_line_of_the_program_after_the_logger() {
+    check(
+        "\
+2024-12-16 17:26:51.309 [DEBUG] [] [9233716f] 1 --  org.hibernate.SQL            Line:135 :  insert into t (a) values (?)
+2024-12-16 17:26:51.310 [TRACE] [] [9233716f] 1 --  org.hibernate.orm.jdbc.bind  Line:24  :  binding parameter (1:VARCHAR) <- [x]
+",
+        "insert into t (a) values ('x');\n",
+    );
+}
+
+#[test]
+fn jooq_with_one_space_before_the_colon() {
+    check(
+        "\
+org.jooq.tools.LoggerListener : Executing query : select * from t where a = ?
+org.jooq.tools.LoggerListener : -> with bind values : select * from t where a = 1
+",
+        "select * from t where a = 1;\n",
+    );
+}
+
+#[test]
+fn typeorm_in_nestjs_with_an_error() {
+    check(
+        "error - [TypeORM] Query error: SELECT a FROM t WHERE b = $1 -- PARAMETERS: [2]\n",
+        "SELECT a FROM t WHERE b = 2;\n",
+    );
+}
+
+#[test]
 fn places_with_a_number_after_a_question_mark() {
     check(
         "query: UPDATE t SET a = ?2 WHERE b = ?1 AND c <> ?2 -- PARAMETERS: [1,\"x\"]\n",

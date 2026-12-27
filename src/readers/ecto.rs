@@ -1,15 +1,15 @@
 use super::marked::Format;
 use crate::literal::{read_all, Node};
-use crate::sql::{count_places, quoted_length, split};
-use crate::value::{Statement, Value, Values};
+use crate::sql::{count_places, looks_like_sql, quoted_length, split};
+use crate::value::{Doubt, Statement, Value, Values};
 
-/// The statement is in the line after the mark, with its values as Elixir writes them:
+/// The statement is below the mark, and always ends in its values, as Elixir writes them:
 /// ```text
 /// [debug] QUERY OK source="users" db=0.4ms idle=1774.0ms
 /// SELECT u0."id" FROM "users" AS u0 WHERE (u0."name" = $1) AND (u0."born" < $2) ["Ann", ~D[1990-05-24]]
 /// ```
 pub const ECTO: Format =
-    Format { after_mark, whole: |text| whole(text).into_iter().collect(), without_end, has_end_mark: false };
+    Format { after_mark, whole: |text| whole(text).into_iter().collect(), without_end, has_end_mark: true };
 
 const MARKS: &[&str] = &["QUERY OK", "QUERY ERROR"];
 const TIME: &str = " db=";
@@ -23,6 +23,10 @@ fn after_mark(text: &str) -> Option<&str> {
 }
 
 fn whole(text: &str) -> Option<Statement> {
+    // `begin []`
+    if !looks_like_sql(text) {
+        return None;
+    }
     starts_of_values(text).find_map(|at| {
         let Node::List(nodes) = read_all(&text[at..])? else {
             return None;
@@ -38,7 +42,7 @@ fn without_end(text: &str) -> Statement {
             || VALUE_STARTS.iter().any(|start| text.starts_with(start))
     };
     let Some(at) = starts_of_values(text).find(|at| is_value(&text[at + VALUES_START.len()..])) else {
-        return Statement::without_values(text);
+        return Statement::without_values(text).with_doubt(Some(Doubt::Interrupted));
     };
     let sql = &text[..at];
     let places = count_places(&split(sql, &Values::Ordered(Vec::new())));
