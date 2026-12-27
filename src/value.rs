@@ -1,0 +1,94 @@
+/// One value that the log has for a statement.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    /// Written without quotes: a number or TRUE.
+    Bare(String),
+    Text(String),
+    Bytes(Vec<u8>),
+    /// Several values for one place: `IN (?)` in MySQL drivers, an array in PostgreSQL.
+    List(Vec<Value>),
+    /// `IN %s` with a tuple of Python, whose driver writes the parentheses.
+    Tuple(Vec<Value>),
+    /// The log says that there is a value, but not which one.
+    Missing,
+}
+
+impl Value {
+    /// For logs that do not tell a number from a text. `007` stays a text.
+    pub fn guess(text: &str) -> Value {
+        if is_number(text) {
+            Value::Bare(text.to_string())
+        } else {
+            Value::Text(text.to_string())
+        }
+    }
+
+    pub fn boolean(is_true: bool) -> Value {
+        Value::Bare(if is_true { "TRUE" } else { "FALSE" }.to_string())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Values {
+    /// For `?`, `%s` and `$1`.
+    Ordered(Vec<Value>),
+    /// For `:name`, `@name` and `%(name)s`.
+    Named(Vec<(String, Value)>),
+}
+
+/// A statement as the log has it, and its values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Statement {
+    pub sql: String,
+    pub values: Values,
+    /// The log has other lines where the end of the statement could be.
+    pub is_interrupted: bool,
+}
+
+impl Statement {
+    pub fn new(sql: &str, values: Values) -> Statement {
+        Statement { sql: sql.trim().to_string(), values, is_interrupted: false }
+    }
+
+    pub fn without_values(sql: &str) -> Statement {
+        Statement::new(sql, Values::Ordered(Vec::new()))
+    }
+}
+
+/// A number that means the same without quotes: `12`, `-0.5`, `1.2E+10`, but not `007`, `1.` or `NaN`.
+pub fn is_number(text: &str) -> bool {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
+        None => (unsigned, None),
+    };
+    let (whole, fraction) = match mantissa.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (mantissa, None),
+    };
+    let has_leading_zero = whole.len() > 1 && whole.starts_with('0');
+    is_digits(whole)
+        && !has_leading_zero
+        && fraction.map_or(true, is_digits)
+        && exponent.map_or(true, |digits| is_digits(digits.trim_start_matches(['+', '-'])))
+}
+
+fn is_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_number;
+
+    #[test]
+    fn only_plain_numbers_go_without_quotes() {
+        for number in ["0", "12", "-0.5", "1.2E+10", "3e5"] {
+            assert!(is_number(number), "{number}");
+        }
+        for text in ["", "007", "1.", ".5", "NaN", "1-2", "0x1F", "+34", "1e"] {
+            assert!(!is_number(text), "{text}");
+        }
+    }
+}

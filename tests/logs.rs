@@ -1,0 +1,364 @@
+//! Runs the program on pieces of real logs, one for each kind.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn fillsql(arguments: &[&str], log: &str) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fillsql"))
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(log.as_bytes()).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[track_caller]
+fn check(log: &str, expected: &str) {
+    assert_eq!(fillsql(&[], log), expected);
+}
+
+#[test]
+fn the_example_of_the_readme() {
+    check(
+        "\
+18:36:00.987 DEBUG [exec-7] org.hibernate.SQL : select * from users where name=? and born<? limit ?
+18:36:00.991  INFO [exec-2] c.e.api.Health    : ok
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [1] as [VARCHAR] - [O'Brien]
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [2] as [DATE] - [1990-05-24]
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [3] as [INTEGER] - [10]
+",
+        "select * from users where name='O''Brien' and born<'1990-05-24' limit 10;\n",
+    );
+}
+
+#[test]
+fn hibernate_5_with_the_statement_in_one_line() {
+    check(
+        "\
+2021-04-20 18:36:00.987 DEBUG 12724 --- [nio-8080-exec-7] org.hibernate.SQL                        : select * from users where id=? and name=? and born<?
+2021-04-20 18:36:00.992 TRACE 12724 --- [nio-8080-exec-7] o.h.type.descriptor.sql.BasicBinder      : binding parameter [1] as [BIGINT] - [572]
+2021-04-20 18:36:00.992 TRACE 12724 --- [nio-8080-exec-7] o.h.type.descriptor.sql.BasicBinder      : binding parameter [2] as [VARCHAR] - [O'Brien]
+2021-04-20 18:36:00.992 TRACE 12724 --- [nio-8080-exec-7] o.h.type.descriptor.sql.BasicBinder      : binding parameter [3] as [TIMESTAMP] - [Thu May 24 17:00:30 CST 2018]
+",
+        "select * from users where id=572 and name='O''Brien' and born<'2018-05-24 17:00:30';\n",
+    );
+}
+
+#[test]
+fn hibernate_6_with_the_statement_in_several_lines() {
+    check(
+        "\
+12:51:32.110 [main] DEBUG org.hibernate.SQL --
+    select
+        e1_0.emp_no
+    from
+        employees e1_0
+    where
+        e1_0.birth_date=?
+    limit
+        ?, ?
+12:51:32.116 [main] TRACE org.hibernate.orm.jdbc.bind -- binding parameter (1:DATE) <- [1953-09-02]
+12:51:32.116 [main] TRACE org.hibernate.orm.jdbc.bind -- binding parameter (2:INTEGER) <- [0]
+12:51:32.117 [main] TRACE org.hibernate.orm.jdbc.bind -- binding parameter (3:INTEGER) <- [2]
+",
+        "select
+        e1_0.emp_no
+    from
+        employees e1_0
+    where
+        e1_0.birth_date='1953-09-02'
+    limit
+        0, 2;
+",
+    );
+}
+
+#[test]
+fn hibernate_statements_of_two_threads_that_are_mixed() {
+    check(
+        "\
+2021-04-20 18:36:00.001 DEBUG 1 --- [exec-1] org.hibernate.SQL : select a from t where id=?
+2021-04-20 18:36:00.002 DEBUG 1 --- [exec-2] org.hibernate.SQL : select b from t where id=?
+2021-04-20 18:36:00.003 TRACE 1 --- [exec-1] o.h.type.descriptor.sql.BasicBinder : binding parameter [1] as [BIGINT] - [1]
+2021-04-20 18:36:00.004 TRACE 1 --- [exec-2] o.h.type.descriptor.sql.BasicBinder : binding parameter [1] as [BIGINT] - [2]
+",
+        "select a from t where id=1;\nselect b from t where id=2;\n",
+    );
+}
+
+#[test]
+fn hibernate_prints_the_statement_twice_with_show_sql() {
+    let logger = "2021-04-20 18:36:00.001 DEBUG 1 --- [main] org.hibernate.SQL : select a from t where id=?\n";
+    let console = "Hibernate: select a from t where id=?\n";
+    let binding =
+        "2021-04-20 18:36:00.003 TRACE 1 --- [main] o.h.t.d.s.BasicBinder : binding parameter [1] as [BIGINT] - [1]\n";
+    check(&format!("{logger}{console}{binding}"), "select a from t where id=1;\n");
+    check(&format!("{console}{logger}{binding}"), "select a from t where id=1;\n");
+}
+
+#[test]
+fn hibernate_batch_with_one_statement_and_several_rows() {
+    check(
+        "\
+2021-04-20 18:36:00.001 DEBUG 1 --- [main] org.hibernate.SQL : insert into t (a, b) values (?, ?)
+2021-04-20 18:36:00.003 TRACE 1 --- [main] o.h.t.d.s.BasicBinder : binding parameter [1] as [BIGINT] - [1]
+2021-04-20 18:36:00.003 TRACE 1 --- [main] o.h.t.d.s.BasicBinder : binding parameter [2] as [VARCHAR] - [x]
+2021-04-20 18:36:00.003 TRACE 1 --- [main] o.h.t.d.s.BasicBinder : binding parameter [1] as [BIGINT] - [2]
+2021-04-20 18:36:00.003 TRACE 1 --- [main] o.h.t.d.s.BasicBinder : binding parameter [2] as [VARCHAR] - [null]
+",
+        "insert into t (a, b) values (1, 'x');\ninsert into t (a, b) values (2, NULL);\n",
+    );
+}
+
+#[test]
+fn a_statement_without_its_values_is_kept_and_says_so() {
+    check(
+        "Hibernate: select a from t where id=?\nHibernate: select 1\n",
+        "-- fillsql: the log has no values for this statement, which needs 1\nselect a from t where id=?;\nselect 1;\n",
+    );
+}
+
+#[test]
+fn mybatis() {
+    check(
+        "\
+10:05:50 DEBUG [main] c.e.UserMapper.find : ==>  Preparing: select * from users where id = ? and name in (?, ?) and paid = ? and x = ?
+10:05:50 DEBUG [main] c.e.UserMapper.find : ==> Parameters: 1(Integer), Smith, Ann (the first)(String), (String), true(Boolean), null
+10:05:50 DEBUG [main] c.e.UserMapper.find : <==      Total: 1
+",
+        "select * from users where id = 1 and name in ('Smith, Ann (the first)', '') and paid = TRUE and x = NULL;\n",
+    );
+}
+
+#[test]
+fn sqlalchemy_with_names_and_with_several_rows() {
+    check(
+        "\
+2022-08-02 13:17:40,547 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2022-08-02 13:17:40,550 INFO sqlalchemy.engine.Engine SELECT team.id
+FROM team
+WHERE team.name = %(name_1)s AND team.code LIKE 'a%%'
+2022-08-02 13:17:40,551 INFO sqlalchemy.engine.Engine [generated in 0.00007s] {'name_1': \"O'Brien\"}
+2022-08-02 13:17:40,551 INFO sqlalchemy.engine.Engine INSERT INTO team (id, name) VALUES (?, ?)
+2022-08-02 13:17:40,551 INFO sqlalchemy.engine.Engine [cached since 0.1s ago] [(7, 'foo'), (8, None)]
+2022-08-02 13:17:40,551 INFO sqlalchemy.engine.Engine COMMIT
+",
+        "\
+SELECT team.id
+FROM team
+WHERE team.name = 'O''Brien' AND team.code LIKE 'a%';
+INSERT INTO team (id, name) VALUES (7, 'foo');
+INSERT INTO team (id, name) VALUES (8, NULL);
+",
+    );
+}
+
+#[test]
+fn sqlalchemy_error() {
+    check(
+        "\
+sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: team.id
+[SQL: INSERT INTO team (id, name) VALUES (?, ?)]
+[parameters: (7, 'foo')]
+(Background on this error at: https://sqlalche.me/e/20/gkpj)
+",
+        "INSERT INTO team (id, name) VALUES (7, 'foo');\n",
+    );
+}
+
+#[test]
+fn rails_with_colours() {
+    check(
+        "  \u{1b}[1m\u{1b}[36mUser Load (0.3ms)\u{1b}[0m  \u{1b}[1m\u{1b}[34mSELECT \"users\".* FROM \"users\" WHERE \"users\".\"email\" = $1 LIMIT $2\u{1b}[0m  [[\"email\", \"a@b.c\"], [\"LIMIT\", 1]]\n",
+        "SELECT \"users\".* FROM \"users\" WHERE \"users\".\"email\" = 'a@b.c' LIMIT 1;\n",
+    );
+}
+
+#[test]
+fn typeorm_and_drizzle() {
+    check(
+        "\
+query: SELECT \"id\" FROM \"user\" WHERE \"id\" = $1 AND \"tags\" && $2 -- PARAMETERS: [42,[\"a\",\"b\"]]
+query: COMMIT
+Query: insert into `users` (`id`, `data`) values (?, ?) -- params: [1, \"{\\\"a\\\":\\\"\\\\n\\\"}\"]
+",
+        "\
+SELECT \"id\" FROM \"user\" WHERE \"id\" = 42 AND \"tags\" && '{\"a\",\"b\"}';
+insert into `users` (`id`, `data`) values (1, '{\"a\":\"\\\\n\"}');
+",
+    );
+}
+
+#[test]
+fn error_of_drizzle() {
+    check(
+        "Error: Failed query: select \"id\" from \"user\" where \"name\" = $1 and \"age\" > $2\nparams: Ann,30\n",
+        "select \"id\" from \"user\" where \"name\" = 'Ann' and \"age\" > 30;\n",
+    );
+}
+
+#[test]
+fn prisma() {
+    let expected = "SELECT \"id\" FROM \"User\" WHERE \"at\" < '2024-01-02 10:30:05 UTC' LIMIT 5;\n";
+    check(
+        "Query: SELECT \"id\" FROM \"User\" WHERE \"at\" < $1 LIMIT $2\nParams: [2024-01-02 10:30:05 UTC,5]\nDuration: 3ms\n",
+        expected,
+    );
+    check(
+        "{\n  query: 'SELECT \"id\" FROM \"User\" WHERE \"at\" < $1 LIMIT $2',\n  params: '[2024-01-02 10:30:05 UTC,5]',\n}\n",
+        expected,
+    );
+}
+
+#[test]
+fn entity_framework() {
+    check(
+        "\
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[@p0='42', @p1='it's, @p2='x'' (Size = 4000), @p3='True', @p4=NULL (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+      SELECT [u].[Id]
+      FROM [Users] AS [u]
+      WHERE [u].[Id] = @p0 AND [u].[Name] = @p1 AND [u].[On] = @p3 AND [u].[Z] = @p4
+info: Microsoft.Hosting.Lifetime[0]
+",
+        "\
+SELECT [u].[Id]
+FROM [Users] AS [u]
+WHERE [u].[Id] = 42 AND [u].[Name] = 'it''s, @p2=''x''' AND [u].[On] = 1 AND [u].[Z] = NULL;
+",
+    );
+}
+
+#[test]
+fn entity_framework_that_hides_the_values() {
+    check(
+        "\
+[16:12:31 INF] Executed DbCommand (0ms) [Parameters=[@now='?' (DbType = DateTime)], CommandType='Text', CommandTimeout='30']
+SELECT 1 WHERE 2 < @now
+",
+        "-- fillsql: the log does not show 1 of the values\nSELECT 1 WHERE 2 < @now;\n",
+    );
+}
+
+#[test]
+fn postgresql_server() {
+    check(
+        "\
+2025-08-21 17:15:29.445 IST [20115] LOG:  duration: 0.1 ms  bind S_1: SELECT data ? 'a'
+\tFROM t WHERE name = $1 AND id = $2
+2025-08-21 17:15:29.445 IST [20115] DETAIL:  parameters: $1 = 'O''Brien', $2 = NULL
+2025-08-21 17:15:29.446 IST [20115] LOG:  execute S_1/C_2: SELECT data ? 'a'
+\tFROM t WHERE name = $1 AND id = $2
+2025-08-21 17:15:29.446 IST [20115] DETAIL:  parameters: $1 = 'O''Brien', $2 = NULL
+",
+        "SELECT data ? 'a'\nFROM t WHERE name = 'O''Brien' AND id = NULL;\n",
+    );
+}
+
+#[test]
+fn postgresql_with_a_spare_value_and_the_second_line_cut() {
+    check(
+        "\
+2025-10-02 10:24:11.971 GMT [3443594] LOG:  execute <unnamed>:
+\t  SELECT $1 /* traceparent=$2 */
+DETAIL:  Parameters: $1 = 'a', $2 = '00-5bd6'
+",
+        "\
+-- fillsql: is the statement complete? It does not use 1 of the values in the log
+SELECT 'a' /* traceparent=$2 */;
+",
+    );
+}
+
+#[test]
+fn efcore_with_a_tag_and_an_empty_line() {
+    let expected = "-- users by id\n\nSELECT 1\nWHERE 1 = 1;\n";
+    let header = "Executed DbCommand (2ms) [Parameters=[@id='1'], CommandType='Text', CommandTimeout='30']";
+    let console =
+        format!("      {header}\n      -- users by id\n\n      SELECT 1\n      WHERE 1 = @id\ninfo: Next[1]\n");
+    check(&console, expected);
+    let file = format!("12:00:00 [INF] {header}\n-- users by id\n\nSELECT 1\nWHERE 1 = @id\n\nThat was the query.\n");
+    check(&file, expected);
+}
+
+#[test]
+fn efcore_with_two_values_of_the_same_name() {
+    check(
+        "Executed DbCommand (2ms) [Parameters=[p0='1', p1='2', @p0='3'], CommandType='Text']\nSELECT @p0, @p1\n",
+        "-- fillsql: the log does not show 1 of the values\nSELECT @p0, 2;\n",
+    );
+}
+
+#[test]
+fn sqlalchemy_with_a_line_of_something_else_in_the_middle() {
+    check(
+        "\
+2024-03-21 04:23:25,559 INFO sqlalchemy.engine.Engine DELETE FROM t
+2024-03-21 04:23:25,559 INFO api.other hello
+WHERE old
+2024-03-21 04:23:25,559 INFO sqlalchemy.engine.Engine [raw sql] {}
+",
+        "-- fillsql: is the statement complete? The log has other lines in the middle of it\nDELETE FROM t;\n",
+    );
+}
+
+#[test]
+fn efcore_writes_some_statements_before_and_after_they_run() {
+    let values = "[Parameters=[@id='1'], CommandType='Text', CommandTimeout='30']\nSELECT @id\n";
+    check(
+        &format!("Executed DbCommand (1ms) {values}Executing DbCommand {values}Executed DbCommand (1ms) {values}"),
+        "SELECT 1;\nSELECT 1;\n",
+    );
+}
+
+#[test]
+fn efcore_with_bytes() {
+    let header = "Executed DbCommand (1ms) [Parameters=[@a='0x00FF', @b='0x8950...', @c='0xyz'], CommandType='Text']";
+    let note = "-- fillsql: the log does not show 1 of the values\n";
+    check(&format!("{header}\nSELECT [x], @a, @b, @c\n"), &format!("{note}SELECT [x], 0x00FF, @b, '0xyz';\n"));
+    check(&format!("{header}\nSELECT @a, @b, @c\n"), &format!("{note}SELECT X'00ff', @b, '0xyz';\n"));
+}
+
+#[test]
+fn half_a_statement_of_javascript_is_not_printed() {
+    check("{\n  query: 'delete from t ' +\n    'where id = $1',\n  params: '[1]'\n}\n", "");
+}
+
+#[test]
+fn heroku_and_docker_compose_write_a_name_first() {
+    let expected = "SELECT a\nFROM t\nWHERE id = 3;\n";
+    for name in ["api-1     | ", "2021-06-03T16:52:39.457130+00:00 app[web.1]: "] {
+        let log = [
+            "2024-03-21 04:23:25,559 INFO sqlalchemy.engine.Engine SELECT a",
+            "FROM t",
+            "WHERE id = ?",
+            "2024-03-21 04:23:25,559 INFO sqlalchemy.engine.Engine [raw sql] (3,)",
+        ];
+        check(&log.map(|line| format!("{name}{line}\n")).concat(), expected);
+    }
+}
+
+#[test]
+fn postgresql_value_with_a_line_break() {
+    check(
+        "\
+2025-08-21 17:15:29.445 IST [20115] LOG:  execute <unnamed>: INSERT INTO t VALUES ($1, $2)
+2025-08-21 17:15:29.445 IST [20115] DETAIL:  parameters: $1 = 'one
+\tERROR: two', $2 = '3'
+",
+        "INSERT INTO t VALUES ('one\nERROR: two', '3');\n",
+    );
+}
+
+#[test]
+fn the_rest_of_the_log_is_left_out() {
+    check("Server is running on http://localhost:3000\nGET /users/1 200 12ms\n", "");
+}
+
+#[test]
+fn backslashes_for_mysql() {
+    let log = "query: SELECT id FROM t WHERE path = ? -- PARAMETERS: [\"C:\\\\x\"]\n";
+    assert_eq!(fillsql(&["--mysql"], log), "SELECT id FROM t WHERE path = 'C:\\\\x';\n");
+}

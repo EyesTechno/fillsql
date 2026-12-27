@@ -1,0 +1,119 @@
+# fillsql
+
+Turns the SQL in your logs into SQL that you can **run**.
+
+This is what an application writes when you ask it to log its queries:
+
+```console
+$ cat app.log
+18:36:00.987 DEBUG [exec-7] org.hibernate.SQL : select * from users where name=? and born<? limit ?
+18:36:00.991  INFO [exec-2] c.e.api.Health    : ok
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [1] as [VARCHAR] - [O'Brien]
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [2] as [DATE] - [1990-05-24]
+18:36:00.992 TRACE [exec-7] o.h.type.descriptor.sql.BasicBinder : binding parameter [3] as [INTEGER] - [10]
+```
+
+And this is what you want to paste into your database client:
+
+```console
+$ fillsql app.log
+select * from users where name='O''Brien' and born<'1990-05-24' limit 10;
+```
+
+It works while the application runs too: `npm run dev | fillsql`. It only reads and prints: it never connects to a database.
+
+## Install
+
+With [Rust](https://rustup.rs) 1.80 or later:
+
+```bash
+cargo install --git https://github.com/EyesTechno/fillsql
+```
+
+It is one program with no dependencies.
+
+## Which logs it reads
+
+You do not have to say which one it is, and one log can have several.
+
+| Log | What it looks for |
+| --- | --- |
+| Hibernate 5 and 6, Spring Data JPA | `org.hibernate.SQL` or `Hibernate:`, and `binding parameter [1] as [BIGINT] - [42]` |
+| MyBatis, MyBatis-Plus | `==>  Preparing: ...` and `==> Parameters: 42(Integer), Ann(String)` |
+| SQLAlchemy | `sqlalchemy.engine.Engine ...` and `[generated in 0.0001s] (42, 'Ann')`, and the `[SQL: ...]` of its errors |
+| Rails | `User Load (0.3ms)  SELECT ... $1  [["id", 42]]` |
+| TypeORM | `query: SELECT ... $1 -- PARAMETERS: [42]` |
+| Drizzle | `Query: select ... $1 -- params: [42]`, and the `Failed query:` of its errors |
+| Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...` |
+| Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
+| PostgreSQL server | `LOG:  execute <unnamed>: ...` and `DETAIL:  parameters: $1 = '42'` |
+
+Some of them do not write the values until you ask:
+
+- **Hibernate:** `logging.level.org.hibernate.SQL=debug` and, for version 6, `logging.level.org.hibernate.orm.jdbc.bind=trace`. For version 5, `logging.level.org.hibernate.type.descriptor.sql=trace`.
+- **Entity Framework Core:** `optionsBuilder.EnableSensitiveDataLogging()`.
+- **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
+
+## Why not just replace each `?`
+
+- A `?` can be inside a text, a name or a comment, or be an operator of PostgreSQL: `data ? 'key'`.
+- A value can have quotes, commas, line breaks or another `?`.
+- The lines of several threads are mixed, and Hibernate can write the same statement twice.
+- A batch has one statement and many rows of values: you get one statement for each row.
+- `x -?` with `-1` is `x --1`, which is a comment.
+
+## When it is not sure, it says so
+
+A value in the wrong place would be worse than no value. If the log does not have all the values, you get the statement and a comment above it:
+
+```sql
+-- fillsql: the log does not show 1 of the values
+SELECT "Id" FROM "Users" WHERE "CreatedAt" < @now;
+```
+
+If a value has no place, or other lines are in the middle of the statement, a comment asks if the statement is complete: it could have lost its `WHERE`.
+
+If there are fewer values than places, or more in a statement with `?`, nothing is filled. That happens when a log is cut, or in an error of Drizzle, which joins the values with commas, if one of them has a comma.
+
+MySQL and MariaDB need `\\` where the other databases need `\`. `fillsql` writes it when the statement has names in backticks. For other statements, use `--mysql`; if you need to decide, a comment tells you.
+
+## How well it works
+
+I collected logs that people pasted in GitHub issues, and wrote a separate checker in Python to say what the result should be. These are the first results with logs that I had not looked at. When the two did not agree, I read the log to see which one was wrong.
+
+| Sample | Statements with values | Filled correctly | Not filled, or incomplete | Wrong without a comment |
+| --- | --- | --- | --- | --- |
+| First | 1,047 | 1,035 | 10 | 2 |
+| Second, after fixing what the first one showed | 583 | 568 | 9 | 6 |
+
+Five of those six were binary values of Entity Framework Core, written as texts. I have since fixed what the second sample showed too, so these logs do not count as new any more. Most of the logs are from MyBatis, Hibernate, Rails, TypeORM and Entity Framework Core. The second sample had only a few from Hibernate, TypeORM and Prisma. The checker does not see statements without values.
+
+Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments inside the values:
+
+- SQLite, with SQLAlchemy: 1,000 rows written from the log were the same as the original ones, and 1,000 queries gave the same results.
+- PostgreSQL 17: 9 difficult statements from the log of the server gave the same rows.
+
+## What it does not do
+
+- Values that the log only describes, such as `<16 bytes of binary data>`, stay as a place with a comment.
+- A number in quotes is a text for the database. PostgreSQL logs write all values like that, and it understands them.
+- In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
+- PostgreSQL statements that syslog cuts in lines with their own header.
+- Text that someone wrote just after a statement, without an empty line, can look like part of it.
+- Rails with MySQL and Django already write the values in the statement, so there is nothing to fill.
+
+Logs have personal data, and so will the result. A log can also have a `DELETE`: read a statement before you run it.
+
+If you only need PostgreSQL logs, [pgBadger](https://github.com/darold/pgbadger) can do it too, with `--dump-all-queries`.
+
+## Development
+
+```bash
+cargo test
+```
+
+`src/readers/` has one file for each kind of log, `src/literal.rs` reads the values of JavaScript, Python and Ruby, `src/sql.rs` finds the places and `src/fill.rs` writes the values. If it reads a log wrongly, open an issue with the lines, after changing the private values.
+
+## Licence
+
+[MIT](LICENSE)
