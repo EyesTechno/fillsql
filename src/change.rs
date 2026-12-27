@@ -112,7 +112,10 @@ impl<'a> Tokens<'a> {
 
     fn are_cut(&self) -> bool {
         let has_dots = self.tokens.iter().any(|token| token.is_one_of(&["...", "…"]));
-        self.has_open_text || self.has_open_parenthesis() || has_dots || self.has_unfinished_end()
+        // `SELECT "a".` is cut, but the line after it is often of something else, so it does not need more.
+        let has_unfinished_name = self.tokens.last().is_some_and(|last| last.text == ".");
+        let has_unfinished_end = has_unfinished_name || self.has_unfinished_end();
+        self.has_open_text || self.has_open_parenthesis() || has_dots || has_unfinished_end
     }
 
     fn has_open_parenthesis(&self) -> bool {
@@ -240,6 +243,7 @@ mod tests {
             "DELETE FROM t WHERE a IN (1, 2",
             "DELETE FROM t WHERE a = 'on",
             "UPDATE t SET a = 1,",
+            "SELECT `t`.`a` FROM `t`.",
             "SELECT a, ... FROM t",
             "UPDATE t SET a = 1 FROM b JOIN c ON",
             "DELETE FROM t /* the",
