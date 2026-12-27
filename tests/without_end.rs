@@ -49,6 +49,25 @@ SELECT 2;
 }
 
 #[test]
+fn a_statement_before_a_warning_of_node() {
+    check(
+        "\
+Executing (default): SELECT \"parentId\" FROM \"comments\" WHERE \"id\" = 1;
+(node:5196) UnhandledPromiseRejectionWarning: SequelizeHierarchyError: Parent does not exist
+(Use `node --trace-warnings ...` to show where the warning was created)
+query: DELETE FROM \"users\" WHERE \"id\" = $1 -- PARAMETERS: [1]
+query: SELECT * FROM \"users\"
+(node:5196) Warning: a promise was rejected
+",
+        "\
+SELECT \"parentId\" FROM \"comments\" WHERE \"id\" = 1;
+DELETE FROM \"users\" WHERE \"id\" = 1;
+SELECT * FROM \"users\";
+",
+    );
+}
+
+#[test]
 fn a_statement_before_other_lines() {
     let marks = ["(0.001) SELECT (", "[2024-01-27 09:12:50] doctrine.DEBUG: SELECT (", "Executing (default): SELECT ("];
     for mark in marks {

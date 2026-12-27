@@ -9,7 +9,7 @@ use crate::value::{Doubt, Statement, Value, Values};
 /// The logger of Symfony and Laravel, which writes a message, its context and what is common to all of them:
 /// ```text
 /// [2024-01-27 09:12:50] doctrine.DEBUG: SELECT * FROM users WHERE id = ? [42] []
-/// [2024-01-27 09:12:50] doctrine.DEBUG: Executing statement: SELECT ... (parameters: ...) {"sql":"...","params":{"1":4}}
+/// [2024-01-27 09:12:50] doctrine.DEBUG: Executing statement: SELECT ... (parameters: ...) {"sql":"...","params":{}}
 /// [2024-01-27 09:12:50] local.INFO: select * from `users` where `id` = ? [42]
 /// ```
 pub const MONOLOG: Format = Format {
