@@ -35,19 +35,9 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- --deny warnings
 
-  page:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { browser: chromium, projects: --project=desktop --project=narrow }
-          - { browser: firefox, projects: --project=firefox }
-          - { browser: webkit, projects: --project=webkit }
+  wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: page
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,10 +46,44 @@ jobs:
         with:
           node-version: 22
       - run: rustup target add wasm32-unknown-unknown
-      - run: ./build.sh
+      - run: page/build.sh
       - run: cargo build --locked --release
       - name: Check that the page gives the same as the program
-        run: node e2e/compare.js ../target/release/fillsql ../tests ../README.md
+        run: node page/e2e/compare.js target/release/fillsql tests README.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm
+          path: page/fillsql.wasm
+          if-no-files-found: error
+
+  page:
+    needs: wasm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, projects: --project=desktop --project=narrow }
+          - { browser: firefox, projects: --project=firefox }
+          - { browser: webkit, projects: --project=webkit }
+    runs-on: ubuntu-latest
+    # The browsers and their system packages are already in the image, because downloading the packages can take
+    # half an hour. Its version is the one of @playwright/test in page/package-lock.json: with another one,
+    # Playwright stops and says which image it needs.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      # The user of the runner. Firefox does not start as root in a home folder of another user.
+      options: --user 1001
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: page
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm
+          path: page
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npx playwright test ${{ matrix.projects }}
