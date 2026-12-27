@@ -392,6 +392,65 @@ select 'aa...';
 }
 
 #[test]
+fn doctrine_in_the_log_of_symfony() {
+    check(
+        r#"[2024-01-27 09:12:50] doctrine.DEBUG: SELECT a FROM t WHERE b [1] = ? AND c IN (?) [5,["x","it's"]] []
+[2024-01-27 09:12:51] doctrine.DEBUG: "COMMIT" [] []
+[2024-01-27 09:12:52] doctrine.DEBUG: DELETE FROM t WHERE a = ? AND b = ? {"1":"one","2":null} {"token":"a1"}
+[2024-01-27 09:12:53] doctrine.DEBUG: SELECT ?, ?, ? ["This text is longer than th [...]","(binary value)","[object] (App\\Id: 5)"] []
+"#,
+        "\
+SELECT a FROM t WHERE b [1] = 5 AND c IN ('x', 'it''s');
+DELETE FROM t WHERE a = 'one' AND b = NULL;
+-- fillsql: the log does not show 3 of the values
+SELECT ?, ?, ?;
+",
+    );
+}
+
+#[test]
+fn doctrine_with_the_statement_in_the_context() {
+    check(
+        r#"[2024-01-27T09:12:50+01:00] doctrine.DEBUG: Executing statement: SELECT a FROM t WHERE b = ? (parameters: array{"1":"x"}, types: array{"1":2}) {"sql":"SELECT a\nFROM t WHERE b = ?","params":{"1":"x"},"types":{"1":2}} []
+[2024-01-27T09:12:51+01:00] doctrine.DEBUG: Executing query: SELECT a ? 'b' {"sql":"SELECT a ? 'b'"} []
+[2024-01-27T09:12:52+01:00] doctrine.DEBUG: Executing statement: SELECT :id (parameters: array{"id":4}, types: array{"id":1}) {"sql":"SELECT :id","params":{"id":4},"types":{"id":1}} []
+"#,
+        "SELECT a\nFROM t WHERE b = 'x';\nSELECT a ? 'b';\nSELECT 4;\n",
+    );
+}
+
+#[test]
+fn error_of_doctrine() {
+    check(
+        r#"An exception occurred while executing 'SELECT 'a'
+FROM t WHERE b = ?' with params ["1", 2]:
+An exception occurred while executing 'SELECT a FROM t WHERE b = ?' with params ["x"]: SQLSTATE[42S22]: Column not found
+An exception occurred while executing 'SELECT 1':
+An exception occurred while executing 'DELETE FROM t WHERE a = ?' with params ["cut by the
+terminal"]:
+"#,
+        "\
+-- fillsql: not filled, because it has 1 places and the log has 2 values
+SELECT 'a'
+FROM t WHERE b = ?;
+SELECT a FROM t WHERE b = 'x';
+SELECT 1;
+-- fillsql: the log has no values for this statement, which needs 1
+-- fillsql: it changes data, so it is a comment until you have checked it
+-- DELETE FROM t WHERE a = ?;
+",
+    );
+}
+
+#[test]
+fn laravel_with_a_listener() {
+    check(
+        "[2021-01-14 16:12:53] local.INFO: select * from `t` where `a` >= ? and `b` = ? [77,\"x\"] \n",
+        "select * from `t` where `a` >= 77 and `b` = 'x';\n",
+    );
+}
+
+#[test]
 fn p6spy() {
     check(
         "\

@@ -4,11 +4,13 @@ use crate::line::Line;
 use crate::value::{Doubt, Statement};
 
 mod django;
+mod doctrine;
 mod efcore;
 mod gorm;
 mod hibernate;
 mod jooq;
 mod marked;
+mod monolog;
 mod mybatis;
 mod p6spy;
 mod params;
@@ -48,6 +50,8 @@ impl Readers {
             Box::new(Marked::new(&rails::RAILS)),
             Box::new(Marked::new(&django::DJANGO)),
             Box::new(Marked::new(&gorm::GORM)),
+            Box::new(Marked::new(&monolog::MONOLOG)),
+            Box::new(Marked::new(&doctrine::DOCTRINE_ERROR)),
             Box::new(Marked::new(&p6spy::P6SPY)),
             Box::new(Marked::new(&p6spy::P6SPY_LINES)),
             Box::<jooq::Jooq>::default(),
