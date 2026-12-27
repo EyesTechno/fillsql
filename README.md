@@ -51,7 +51,7 @@ You do not have to say which one it is, and one log can have several.
 | Prisma | the `query` and `params` of its query event, printed as an object or as `Query: ...` and `Params: ...`, and `prisma:query SELECT ...`, which has no values |
 | Entity Framework Core | `Executed DbCommand (3ms) [Parameters=[@p0='42'], ...` |
 | Doctrine, Symfony | `doctrine.DEBUG: SELECT ... ? [42] []`, `Executing statement: ...` with its `{"sql":...,"params":...}`, and the `while executing '...' with params [42]` of its errors |
-| Laravel | `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener |
+| Laravel | What `DB::getQueryLog()` gives, printed with `dd`, `dump`, `print_r`, `var_dump`, `var_export`, `Log::info` or as JSON, the `dd()` of a query, and `local.INFO: select ... ? [42]`, which is what `Log::info` writes with a listener |
 | pgx (Go) | `args=[42,"Ann"] ... sql="select ... $1"` |
 | sqlx (Rust) | `sqlx::query ... db.statement="SELECT ..."`, which has no values |
 | Django | `(0.001) SELECT ... WHERE "id" = 42; args=(42,)`, which has the values in the statement already |
@@ -76,7 +76,7 @@ Some of them do not write the values until you ask:
 - **Sequelize:** `logQueryParameters: true`.
 - **Knex:** `debug: true`, or `DEBUG=knex:query,knex:bindings`.
 - **Django:** the logger `django.db.backends` with the level `DEBUG`, and `DEBUG = True`.
-- **Laravel:** `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
+- **Laravel:** `DB::enableQueryLog();` before the queries and `dd(DB::getQueryLog());` after them, or `DB::listen(fn ($query) => Log::info($query->sql, $query->bindings));`
 - **PostgreSQL:** `log_statement = 'all'` or `log_min_duration_statement`.
 
 ## Why not just replace each `?`
@@ -152,6 +152,7 @@ Two tests with real databases, with quotes, line breaks, `?`, `$1` and comments 
 - A number in quotes is a text for the database. PostgreSQL logs write all values like that, and it understands them.
 - In Entity Framework Core, the log does not say if `'0x0102'` was a text or bytes. It is written as bytes.
 - Text that someone wrote just after a statement, without an empty line, can look like part of it.
+- `print_r` writes a null, a false and an empty text in the same way: they stay as a place with a comment. And `dump` writes a tab as `\t`, so in a value it stays as those two letters.
 - The errors of Laravel, `(Connection: mysql, SQL: select ... where a = some text)`: they have the values without quotes, so nobody can know where each one ends.
 - The `slog` of Go writes the values of pgx as `args="[a b]"`, without quotes, so they are not used. And pgx writes bytes as a text such as `7b7d`: it is written as a text.
 - With datasource-proxy, a text such as `42` looks like a number, because it writes no quotes. And a line with several different statements in one batch is not read.

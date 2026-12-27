@@ -18,6 +18,7 @@ mod mybatis;
 mod p6spy;
 mod params;
 mod postgres;
+mod query_log;
 mod rails;
 mod sequelize;
 mod sqlalchemy;
@@ -56,6 +57,7 @@ impl Readers {
             Box::new(Marked::new(&gorm::GORM)),
             Box::new(Marked::new(&monolog::MONOLOG)),
             Box::new(Marked::new(&doctrine::DOCTRINE_ERROR)),
+            Box::<query_log::QueryLog>::default(),
             Box::new(Marked::new(&datasource_proxy::DATASOURCE_PROXY)),
             Box::new(Marked::new(&p6spy::P6SPY)),
             Box::new(Marked::new(&p6spy::P6SPY_LINES)),

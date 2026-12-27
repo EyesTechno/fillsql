@@ -73,7 +73,7 @@ impl Knex {
         // Only a line with a brace can be the last one.
         let node = if text.contains('}') { literal::read(&object).map(|(node, _)| node) } else { None };
         match node {
-            Some(Node::Map(pairs, _)) => statement_of(&pairs, &["sql"]),
+            Some(Node::Map(pairs, _)) => statement_of(&pairs, sql_keys(&pairs)),
             _ => {
                 self.object = Some((object, lines)).filter(|(_, lines)| *lines < LONGEST_OBJECT);
                 None
@@ -97,6 +97,17 @@ fn start_of_object(text: &str) -> Option<usize> {
     let name = text[..at].trim();
     let is_name = |name: &str| name.chars().all(|letter| letter.is_alphanumeric() || letter == '_');
     (name.is_empty() || name.strip_suffix(':').is_some_and(is_name)).then_some(at)
+}
+
+/// As JSON in several lines, the query log of Laravel has the statement in `query` and its values in `bindings`. The
+/// `query` of Prisma, with its `params`, has another reader.
+fn sql_keys(pairs: &[(Node, Node)]) -> &'static [&'static str] {
+    let has_bindings = pairs.iter().any(|(key, _)| key.name() == Some("bindings"));
+    if has_bindings {
+        &["sql", "query"]
+    } else {
+        &["sql"]
+    }
 }
 
 /// `debug` writes the name of the transaction, or `undefined`, and a time after the statement.
