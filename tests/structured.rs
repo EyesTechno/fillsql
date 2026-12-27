@@ -74,6 +74,17 @@ fn postgresql_in_json() {
 }
 
 #[test]
+fn a_message_in_a_row_of_csv() {
+    check(
+        r#""timestamp","source","message"
+"2023-01-05T10:50:35.998-05:00","web","DEBUG: ('SELECT ""a"", """" FROM ""t"" WHERE ""b"" = ?', ['x'])"
+"2023-01-05T10:50:36.998-05:00","web","Hibernate: select ""a"" from ""t"""
+"#,
+        "SELECT \"a\", \"\" FROM \"t\" WHERE \"b\" = 'x';\nselect \"a\" from \"t\";\n",
+    );
+}
+
+#[test]
 fn postgresql_in_csv() {
     check(
         r#"2024-05-09 05:51:55.377 UTC,"u","d",23047,"127.0.0.1:37008",61033dc2.5c,31,"SELECT",2024-05-09 05:51:10 UTC,10/336,0,LOG,00000,"execute S_1: SELECT ""a""

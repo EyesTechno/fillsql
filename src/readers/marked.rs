@@ -74,6 +74,11 @@ impl Reader for Marked {
             return statements;
         }
         match self.sql.take() {
+            // Some programs leave an empty line before the statement.
+            Some(sql) if sql.is_empty() && line.text.trim().is_empty() => {
+                self.sql = Some(sql);
+                Vec::new()
+            }
             Some(sql) if self.is_next_line(&sql, line) => {
                 if sql.len() < LONGEST_TEXT {
                     return self.go_on(format!("{sql}\n{}", line.text));

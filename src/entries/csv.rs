@@ -23,7 +23,7 @@ impl Csv {
         if is_start(raw) {
             lines = self.finish();
         } else if self.unfinished.is_empty() {
-            return vec![raw.to_string()];
+            return vec![exported_message(raw).unwrap_or_else(|| raw.to_string())];
         }
         self.unfinished.push_str(raw);
         self.is_quoted ^= raw.matches('"').count() % 2 == 1;
@@ -38,6 +38,14 @@ impl Csv {
         self.is_quoted = false;
         raw_lines(&std::mem::take(&mut self.unfinished))
     }
+}
+
+/// The message of `"2024-05-09T05:51:55","web","select ""id"" from t"`, as a service that keeps logs exports it.
+fn exported_message(raw: &str) -> Option<String> {
+    let text = raw.trim_end();
+    let is_row = text.starts_with('"') && text.ends_with('"') && text.contains("\",\"") && !text.contains("\\\"");
+    let message = columns(text).into_iter().find(|column| column.contains('"')).filter(|_| is_row)?;
+    Some(message + "\n")
 }
 
 /// `2024-05-09 05:51:55.377 UTC,"user","database",23047,`

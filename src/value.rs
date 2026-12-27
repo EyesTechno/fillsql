@@ -24,6 +24,15 @@ impl Value {
         }
     }
 
+    /// If the log does not show one of the values, it does not show the list.
+    pub fn list(values: Vec<Value>) -> Value {
+        if values.contains(&Value::Missing) {
+            Value::Missing
+        } else {
+            Value::List(values)
+        }
+    }
+
     pub fn boolean(is_true: bool) -> Value {
         Value::Bare(if is_true { "TRUE" } else { "FALSE" }.to_string())
     }

@@ -25,7 +25,7 @@ enum Style {
     Colon,
     /// `:a1`, which Rails writes for Oracle
     ColonLetter,
-    /// `@0`, which TypeORM writes for SQL Server and counts from 0
+    /// `@0`, for SQL Server. TypeORM counts from 0 and Ecto from 1
     At,
     /// `:name` or `@name`
     Named,
@@ -170,7 +170,7 @@ pub fn is_indented(line: &str) -> bool {
 /// Does this line look like SQL by itself, wherever it is?
 pub fn is_piece_of_sql(line: &str) -> bool {
     let text = line.trim_start();
-    let has_mark = text.starts_with(['(', ')', ',']) || text.starts_with("-- ");
+    let has_mark = text.starts_with(['(', ')', ',']) && !is_stack_frame(line) || text.starts_with("-- ");
     has_mark || starts_with_inner_word(text) || looks_like_sql(text) || is_indented_piece(line)
 }
 
@@ -180,10 +180,13 @@ fn is_indented_piece(line: &str) -> bool {
     is_indented(line) && (has_operator || (starts_with_word(text, INDENTED_WORDS) && !is_sentence(text)))
 }
 
-/// `    at Query.run (/app/query.js:50:12)`, which is written after a statement and not `AT TIME ZONE 'UTC'`.
+/// `    at Query.run (/app/query.js:50:12)`, which is written after a statement and not `AT TIME ZONE 'UTC'`, or
+/// `    (ecto 3.13.3) lib/ecto/repo.ex:19: Ecto.Repo.all/3`.
 fn is_stack_frame(line: &str) -> bool {
-    let place = line.trim_start().strip_prefix("at ");
-    place.is_some_and(|place| !starts_with_word(place, &["time"]))
+    let line = line.trim_start();
+    let place = line.strip_prefix("at ");
+    let is_elixir = line.starts_with('(') && [".ex:", ".erl:"].iter().any(|file| line.contains(file));
+    is_elixir || place.is_some_and(|place| !starts_with_word(place, &["time"]))
 }
 
 pub fn starts_with_inner_word(text: &str) -> bool {
@@ -242,11 +245,24 @@ pub fn split<'a>(sql: &'a str, values: &Values) -> Vec<Piece<'a>> {
         }
         Values::Ordered(_) => ORDERED_STYLES
             .iter()
-            .map(|style| Splitter::new(sql, *style).split(&|_| false))
+            .map(|style| split_ordered(sql, *style))
             .find(|pieces| count_places(pieces) > 0)
             .unwrap_or_else(|| vec![Piece::Text(sql)]),
         Values::InPlace => vec![Piece::Text(sql)],
     }
+}
+
+fn split_ordered(sql: &str, style: Style) -> Vec<Piece<'_>> {
+    let mut pieces = Splitter::new(sql, style).split(&|_| false);
+    let is_counted_from_1 = style == Style::At && !pieces.contains(&Piece::Number(0));
+    if is_counted_from_1 {
+        for piece in &mut pieces {
+            if let Piece::Number(number) = piece {
+                *number -= 1;
+            }
+        }
+    }
+    pieces
 }
 
 /// Can the second statement be the first one with values in its places?
