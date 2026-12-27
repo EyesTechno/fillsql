@@ -1,3 +1,4 @@
+use super::debug_time::without_debug_time;
 use super::marked::Format;
 use crate::literal::{self, Node};
 use crate::sql::{count_places, split};
@@ -62,9 +63,7 @@ fn is_json(node: &Node) -> bool {
 
 /// `debug` ends its lines with `+3ms`, and the option `benchmark` with `Elapsed time: 3ms`.
 fn without_time(text: &str) -> &str {
+    let text = without_debug_time(text);
     let is_time = |word: &str| word.trim_end_matches(char::is_alphabetic).parse::<u32>().is_ok();
-    [" Elapsed time: ", " +"]
-        .iter()
-        .find_map(|mark| text.rsplit_once(mark).filter(|(_, time)| is_time(time)))
-        .map_or(text, |(sql, _)| sql)
+    text.rsplit_once(" Elapsed time: ").filter(|(_, time)| is_time(time)).map_or(text, |(sql, _)| sql)
 }

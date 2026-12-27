@@ -6,6 +6,7 @@ use crate::value::{Doubt, Statement};
 
 mod bound;
 mod datasource_proxy;
+mod debug_time;
 mod django;
 mod doctrine;
 mod eclipselink;
