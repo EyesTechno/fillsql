@@ -469,6 +469,18 @@ fn laravel_with_a_listener() {
 }
 
 #[test]
+fn messages_that_start_with_a_word_of_sql() {
+    check(
+        r#"[2021-01-14 16:12:53] local.INFO: Delete old files [] []
+[2021-01-14 16:12:53] local.INFO: Update finished {"id":5}
+[2021-01-14 16:12:53] local.ERROR: Call to a member function getImage() on null {"exception":"[object] (Error(code: 0))"}
+[2021-01-14 16:12:53] local.INFO: Update t set a = ? where b = ? [1,2]
+"#,
+        "Update t set a = 1 where b = 2;\n",
+    );
+}
+
+#[test]
 fn sequelize() {
     check(
         r#"Executing (default): SELECT 1+1 AS result

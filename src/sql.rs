@@ -43,6 +43,26 @@ const FIRST_WORDS: &[&str] = &[
     "exec", "execute", "explain", "values", "upsert", "declare", "set",
 ];
 
+/// What can come after `CREATE`, `ALTER` or `DROP`. `Create user` is more often a message than a statement.
+const OBJECTS: &[&str] = &[
+    "table",
+    "index",
+    "view",
+    "schema",
+    "database",
+    "sequence",
+    "type",
+    "function",
+    "procedure",
+    "trigger",
+    "extension",
+    "temporary",
+    "temp",
+    "unique",
+    "materialized",
+    "or",
+];
+
 /// Words that start a line in the middle of a statement.
 const INNER_WORDS: &[&str] = &[
     "from",
@@ -160,9 +180,39 @@ pub fn starts_with_inner_word(text: &str) -> bool {
 
 /// `And then I saw this` is not SQL: people write between the logs that they paste. `And id = 2` is.
 fn is_sentence(text: &str) -> bool {
+    starts_like_a_sentence(text) && !text.contains(['=', '<', '>', '?', '"', '`'])
+}
+
+fn starts_like_a_sentence(text: &str) -> bool {
     let mut letters = text.trim_start().chars();
-    let has_capital = letters.next().is_some_and(char::is_uppercase) && letters.next().is_some_and(char::is_lowercase);
-    has_capital && !text.contains(['=', '<', '>', '?', '"', '`'])
+    letters.next().is_some_and(char::is_uppercase) && letters.next().is_some_and(char::is_lowercase)
+}
+
+/// `Update finished` and `Call to undefined function f()` are messages of a program. `Update t set a = 1` is not.
+pub fn is_message(text: &str) -> bool {
+    if !starts_like_a_sentence(text) {
+        return false;
+    }
+    let text = text.trim_start();
+    let (first, rest) = text.split_at(word_length(text));
+    let is_next = |words: &[&str]| starts_with_word(rest.trim_start(), words);
+    let has_word = |word: &str| rest.split_whitespace().any(|other| other.eq_ignore_ascii_case(word));
+    !match first.to_ascii_lowercase().as_str() {
+        "insert" => is_next(&["into", "ignore"]),
+        "merge" | "replace" => is_next(&["into"]),
+        "delete" => is_next(&["from"]),
+        "truncate" => is_next(&["table"]),
+        "create" | "alter" | "drop" => is_next(OBJECTS),
+        "update" => has_word("set"),
+        "with" => has_word("as"),
+        "set" => rest.contains('='),
+        "execute" => rest.contains('@'),
+        "call" => {
+            let name = rest.trim_start();
+            name[word_length(name)..].starts_with(['(', '.'])
+        }
+        _ => true,
+    }
 }
 
 fn starts_with_word(text: &str, words: &[&str]) -> bool {
@@ -386,6 +436,24 @@ mod tests {
     fn json_operators_of_postgresql_are_not_places() {
         assert_eq!(places("select data ?| array['a'] where b ?? 'c' and d = ?"), 1);
         assert_eq!(places("select a like ?||'%'"), 1);
+    }
+
+    #[test]
+    fn tells_a_message_from_a_statement() {
+        for text in ["Update finished", "Create user", "Delete the files from disk", "Call to undefined function f()"] {
+            assert!(is_message(text), "{text}");
+        }
+        for text in [
+            "Update t set a = 1",
+            "Create table t (a int)",
+            "Delete from t",
+            "Call f(1)",
+            "Select a",
+            "UPDATE t",
+            "delete t",
+        ] {
+            assert!(!is_message(text), "{text}");
+        }
     }
 
     #[test]
