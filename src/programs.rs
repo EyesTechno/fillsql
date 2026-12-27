@@ -12,12 +12,20 @@ const MOST_PROGRAMS: usize = 100;
 pub struct Programs {
     /// The name of each program and its readers, the oldest first.
     programs: Vec<(String, Readers)>,
+    /// The program of the line before.
+    last: String,
 }
 
 impl Programs {
     pub fn read(&mut self, line: &Line) -> Vec<Statement> {
-        let mut statements = self.make_room_for(&line.program);
-        statements.extend(self.readers_of(&line.program).read(line));
+        // The terminal can cut a long line in two, and the second one has no name.
+        let is_rest_of_line = line.program.is_empty() && !line.starts_entry();
+        if !is_rest_of_line {
+            self.last.clone_from(&line.program);
+        }
+        let program = self.last.clone();
+        let mut statements = self.make_room_for(&program);
+        statements.extend(self.readers_of(&program).read(line));
         statements
     }
 
