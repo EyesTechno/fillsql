@@ -15,6 +15,8 @@ pub enum Piece<'a> {
 enum Style {
     /// `?`
     Question,
+    /// `?1`, which the drivers of SQLite have
+    NumberedQuestion,
     /// `%s`
     Percent,
     /// `$1`
@@ -38,8 +40,15 @@ impl Style {
     }
 }
 
-const ORDERED_STYLES: [Style; 6] =
-    [Style::Dollar, Style::Question, Style::Percent, Style::Colon, Style::ColonLetter, Style::At];
+const ORDERED_STYLES: [Style; 7] = [
+    Style::Dollar,
+    Style::NumberedQuestion,
+    Style::Question,
+    Style::Percent,
+    Style::Colon,
+    Style::ColonLetter,
+    Style::At,
+];
 
 const FIRST_WORDS: &[&str] = &[
     "select", "insert", "update", "delete", "with", "merge", "replace", "create", "alter", "drop", "truncate", "call",
@@ -311,7 +320,7 @@ impl<'a> Splitter<'a> {
                 // `??` and `%%` are how a driver is told to send one `?` or `%`: the second one stays.
                 self.cut(at, at + 1);
                 at += length;
-            } else if let Some((length, piece)) = self.place(rest, is_known) {
+            } else if let Some((length, piece)) = self.place(at, is_known) {
                 self.cut(at, at + length);
                 self.pieces.push(piece);
                 at += length;
@@ -331,11 +340,15 @@ impl<'a> Splitter<'a> {
         self.text_start = next;
     }
 
-    fn place(&mut self, rest: &'a str, is_known: &dyn Fn(&str) -> bool) -> Option<(usize, Piece<'a>)> {
+    fn place(&mut self, at: usize, is_known: &dyn Fn(&str) -> bool) -> Option<(usize, Piece<'a>)> {
+        let (before, rest) = self.sql.split_at(at);
         match self.style {
+            Style::NumberedQuestion => numbered_place(rest, "?", 1),
             Style::Question if rest.starts_with('?') && !is_json_operator(rest) => Some((1, self.next_place())),
             Style::Percent if rest.starts_with("%s") => Some((2, self.next_place())),
             Style::Dollar => numbered_place(rest, "$", 1),
+            // `a[1:2]` is a part of an array.
+            Style::Colon if before.ends_with(|letter: char| letter.is_alphanumeric()) => None,
             Style::Colon => numbered_place(rest, ":", 1),
             Style::ColonLetter => numbered_place(rest, ":a", 1),
             Style::At => numbered_place(rest, "@", 0),
@@ -351,7 +364,7 @@ impl<'a> Splitter<'a> {
     }
 }
 
-/// `$1`, `:1`, `:a1` or `@0`.
+/// `$1`, `?1`, `:1`, `:a1` or `@0`.
 fn numbered_place<'a>(rest: &str, mark: &str, first: usize) -> Option<(usize, Piece<'a>)> {
     let digits = rest.strip_prefix(mark)?;
     let length = digits.find(|letter: char| !letter.is_ascii_digit()).unwrap_or(digits.len());
@@ -458,6 +471,18 @@ mod tests {
         ] {
             assert!(!is_message(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_place_can_have_its_number_after_a_question_mark() {
+        assert_eq!(places("select ?1, ?2, ?1"), 2);
+        assert_eq!(places("select a ?|b, ?"), 1);
+    }
+
+    #[test]
+    fn a_part_of_an_array_is_not_a_place() {
+        assert_eq!(places("select a[1:2]"), 0);
+        assert_eq!(places("select a[1:2] where b=:1"), 1);
     }
 
     #[test]
