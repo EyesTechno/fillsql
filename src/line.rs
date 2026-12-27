@@ -64,7 +64,7 @@ impl Line {
         let is_fence = self.text.starts_with("```");
         // `WHERE level = 'ERROR'` has no level.
         let can_have_level = !self.text.starts_with('\t') && !is_piece_of_sql(text);
-        is_fence || starts_with_time(text) || (can_have_level && has_level(text))
+        is_fence || starts_with_time(after_name(text)) || (can_have_level && has_level(text))
     }
 
     /// Is this the rest of a statement? It matters if no statement was waiting for it.
@@ -105,6 +105,12 @@ fn without_colours(text: &str) -> String {
     }
     clean.push_str(rest);
     clean
+}
+
+/// Some programs write their name before the time: `[Kavita] [2026-03-10 01:04:36.629 +01:00  1] [Fatal]`.
+fn after_name(text: &str) -> &str {
+    let name_and_rest = text.strip_prefix('[').and_then(|text| text.split_once("] ["));
+    name_and_rest.filter(|(name, _)| name.chars().all(char::is_alphanumeric)).map_or(text, |(_, rest)| rest)
 }
 
 /// `2024-04-04`, `[13:48:05]`, `16:12:31 INF` or `Apr 18 01:27:47`.
