@@ -1,6 +1,6 @@
 [package]
 name = "fillsql"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 rust-version = "1.80"
 description = "Turn the SQL in your logs into SQL that you can run, with the values in place of ?, $1 and @p0"
