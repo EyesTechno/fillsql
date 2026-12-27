@@ -130,10 +130,10 @@ A `DELETE` that lost its `WHERE` would empty the table. So if a statement change
 That is for a statement that:
 
 - has more or fewer values than places, or a value that the log does not show;
-- has other lines in the middle, or ends in the middle: with an open parenthesis, a comma, `WHERE` or `...`;
+- has other lines in the middle, or ends in the middle: with an open parenthesis, a comma, a dot, `WHERE` or `...`;
 - is in a line that is as long as the longest one that some loggers write, such as 1,024 or 16,384 bytes, or in a last line without its end;
 - can have the values of another statement, because two of them come before the values and the log does not have the names of the threads;
-- has a `\` before a quote, which MySQL reads in another way.
+- has a `\` before a quote, which MySQL reads in another way, or a `\` outside its texts, where no database accepts it.
 
 A `DELETE` or an `UPDATE` that looks complete and has no `WHERE` is ready to run, with a comment that says it.
 

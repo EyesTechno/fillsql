@@ -5,7 +5,7 @@ use crate::line::{is_level, starts_with_time};
 use crate::sql::starts_with_inner_word;
 
 pub struct Collected<'a> {
-    /// The name of the program that wrote the line, as `api-1` or `python3[26908`, or nothing if the log does not say it.
+    /// The name of the program that wrote the line, as `api-1` or `python3[26908`, or nothing if the log has none.
     pub program: &'a str,
     pub text: &'a str,
 }

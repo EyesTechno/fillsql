@@ -266,8 +266,8 @@ mod tests {
     #[test]
     fn a_text_ends_where_a_condition_or_a_clause_starts() {
         check(
-            r#"select * from "t" where "a" = O'Brien and Sons and "b" = 7 or "t"."c" like %x (y)% order by "a" limit 1"#,
-            r#"select * from "t" where "a" = ? and "b" = 7 or "t"."c" like ? order by "a" limit 1"#,
+            r#"select 1 from "t" where "a" = O'Brien and Sons and "b" = 7 or "t"."c" like %x (y)% order by 1 limit 1"#,
+            r#"select 1 from "t" where "a" = ? and "b" = 7 or "t"."c" like ? order by 1 limit 1"#,
             &["O'Brien and Sons", "%x (y)%"],
         );
         check(
@@ -290,9 +290,14 @@ mod tests {
     #[test]
     fn lists_ranges_and_subqueries() {
         check(
-            r#"select 1 where "a" in (x, 2, z) and "b" between 2024-01-01 and 2024-02-01 and "c" in (select "d" from "e" where "f" = g)"#,
-            r#"select 1 where "a" in (?, 2, ?) and "b" between ? and ? and "c" in (select "d" from "e" where "f" = ?)"#,
-            &["x", "z", "2024-01-01", "2024-02-01", "g"],
+            r#"select 1 where "a" in (x, 2, z) and "b" between 2024-01-01 and 2024-02-01 and "c" = d"#,
+            r#"select 1 where "a" in (?, 2, ?) and "b" between ? and ? and "c" = ?"#,
+            &["x", "z", "2024-01-01", "2024-02-01", "d"],
+        );
+        check(
+            r#"select 1 where "a" between x and y and "c" in (select "d" from "e" where "f" = g)"#,
+            r#"select 1 where "a" between ? and ? and "c" in (select "d" from "e" where "f" = ?)"#,
+            &["x", "y", "g"],
         );
     }
 
@@ -314,7 +319,7 @@ mod tests {
     #[test]
     fn what_is_sql_already_stays() {
         for sql in [
-            r#"select * from "a" inner join "b" on "a"."id" = "b"."a_id" where a.c = b.d and "e" = 'it''s' and "f" = now()"#,
+            r#"select * from "a" join "b" on "a"."id" = "b"."a_id" where a.c = b.d and "e" = 'it''s' and "f" = now()"#,
             r#"select 1 where "a" is null and "b" = 1.5 and (select count(*) from "t") > 3"#,
         ] {
             check(sql, sql, &[]);

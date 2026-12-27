@@ -48,10 +48,7 @@ fn dump() {
     );
 }
 
-#[test]
-fn print_r() {
-    check(
-        r#"Array
+const PRINT_R: &str = r#"Array
 (
     [0] => Array
         (
@@ -88,7 +85,12 @@ two ? \
         )
 
 )
-"#,
+"#;
+
+#[test]
+fn print_r() {
+    check(
+        PRINT_R,
         "\
 -- fillsql: the log does not show 1 of the values
 -- fillsql: it changes data, so it is a comment until you have checked it
@@ -99,10 +101,7 @@ select * from \"users\" where \"name\" = '[a] => b' and \"born\" < '2024-01-02 0
     );
 }
 
-#[test]
-fn var_dump() {
-    check(
-        r#"array(2) {
+const VAR_DUMP: &str = r#"array(2) {
   [0]=>
   array(4) {
     ["query"]=>
@@ -146,9 +145,11 @@ two ? \"
     float(0.03)
   }
 }
-"#,
-        FILLED,
-    );
+"#;
+
+#[test]
+fn var_dump() {
+    check(VAR_DUMP, FILLED);
 }
 
 #[test]
