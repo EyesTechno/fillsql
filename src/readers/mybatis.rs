@@ -1,4 +1,4 @@
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
 use crate::sql::{self, continues_sql, looks_like_sql};
 use crate::value::{is_number, Doubt, Statement, Value, Values};
@@ -50,8 +50,9 @@ impl Reader for MyBatis {
         if let Some((_, values)) = line.text.split_once(PARAMETERS) {
             return self.read_values(line.thread_before(PARAMETERS), values.trim_start().to_string());
         }
+        let can_go_on = |values: &str| !line.has_time() && values.len() < LONGEST_TEXT;
         match self.unfinished.take() {
-            Some((thread, values)) if !line.has_time() && !line.text.starts_with(RESULT) => {
+            Some((thread, values)) if can_go_on(&values) && !line.text.starts_with(RESULT) => {
                 self.read_values(thread, format!("{values}\n{}", line.text))
             }
             _ => Vec::new(),

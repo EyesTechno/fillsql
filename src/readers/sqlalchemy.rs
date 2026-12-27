@@ -1,4 +1,4 @@
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
 use crate::literal::{self, Node};
 use crate::sql::{continues_sql, looks_like_sql};
@@ -39,9 +39,9 @@ impl Reader for SqlAlchemy {
             return self.end_with(values.trim_end().trim_end_matches(']'));
         } else if let Some(message) = engine_message(line) {
             return self.read_message(message);
-        } else if self.is_closed_error() {
+        } else if self.is_in_statement && self.is_closed_error() {
             self.is_in_statement = false;
-        } else if self.is_in_statement && !line.starts_entry() {
+        } else if self.is_in_statement && !line.starts_entry() && !self.is_too_long() {
             self.go_on(&line.text);
         } else {
             // The statement can have more lines after this one, which is of something else.
@@ -96,6 +96,10 @@ impl SqlAlchemy {
         let is_closed =
             |sql: &String| sql.trim_end().ends_with(']') && sql.matches(']').count() > sql.matches('[').count();
         self.is_error && self.sql.as_ref().is_some_and(is_closed)
+    }
+
+    fn is_too_long(&self) -> bool {
+        self.sql.as_ref().is_some_and(|sql| sql.len() >= LONGEST_TEXT)
     }
 
     fn take_sql(&mut self) -> Option<String> {

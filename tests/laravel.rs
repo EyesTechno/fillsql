@@ -287,7 +287,8 @@ fn bytes_that_the_dump_does_not_have() {
 
 #[test]
 fn a_text_without_its_end_does_not_hide_the_rest_of_the_log() {
-    let other = "one more line of something else\n".repeat(5_000);
+    let line = "one more line of something else ".repeat(100);
+    let other = format!("{line}\n").repeat(100);
     check(&format!("\"query\" => \"select 1\n{other}\"query\" => \"select 2\"\n\"bindings\" => []\n"), "select 2;\n");
 }
 

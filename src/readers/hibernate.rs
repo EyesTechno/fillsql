@@ -1,4 +1,4 @@
-use super::Reader;
+use super::{Reader, LONGEST_TEXT};
 use crate::line::Line;
 use crate::sql::{self, continues_sql, looks_like_sql};
 use crate::value::{is_number, Doubt, Statement, Value, Values};
@@ -53,7 +53,8 @@ const BINARY_TYPES: &[&str] = &["VARBINARY", "BINARY", "LONGVARBINARY", "BLOB"];
 
 impl Reader for Hibernate {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
-        if let Some((thread, text)) = self.unfinished.take().filter(|_| !line.has_time()) {
+        let can_go_on = |text: &str| !line.has_time() && text.len() < LONGEST_TEXT;
+        if let Some((thread, text)) = self.unfinished.take().filter(|(_, text)| can_go_on(text)) {
             return self.bind(thread, format!("{text}\n{}", line.text)).into_iter().collect();
         }
         if let Some((_, binding)) = line.text.split_once(BINDING) {

@@ -4,6 +4,8 @@ use super::server::ServerEntry;
 #[derive(Default)]
 pub struct Csv {
     unfinished: String,
+    /// The last line ended inside a text.
+    is_quoted: bool,
 }
 
 /// The columns that matter here, counted from 0. The documentation of PostgreSQL has the whole list.
@@ -22,7 +24,8 @@ impl Csv {
             return vec![raw.to_string()];
         }
         self.unfinished.push_str(raw);
-        if self.unfinished.matches('"').count() % 2 == 0 {
+        self.is_quoted ^= raw.matches('"').count() % 2 == 1;
+        if !self.is_quoted {
             let text = std::mem::take(&mut self.unfinished);
             lines.extend(entry_lines(&text).unwrap_or_else(|| raw_lines(&text)));
         }
@@ -30,6 +33,7 @@ impl Csv {
     }
 
     pub fn finish(&mut self) -> Vec<String> {
+        self.is_quoted = false;
         raw_lines(&std::mem::take(&mut self.unfinished))
     }
 }
