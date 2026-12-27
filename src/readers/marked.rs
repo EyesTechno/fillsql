@@ -44,14 +44,26 @@ impl Marked {
 
     fn is_next_line(&self, sql: &str, line: &Line) -> bool {
         let is_expected = self.format.has_end_mark && !line.text.trim().is_empty();
-        !line.starts_entry() && (is_expected || is_piece_of_sql(&line.text) || needs_more(sql))
+        let is_next = is_expected || is_piece_of_sql(&line.text) || is_below(sql, &line.text) || needs_more(sql);
+        !line.starts_entry() && is_next
     }
+}
+
+/// Some programs write the whole statement below the mark, with more spaces before it than other lines have.
+fn is_below(sql: &str, line: &str) -> bool {
+    let first_line = sql.strip_prefix('\n').and_then(|sql| sql.lines().next()).unwrap_or_default();
+    let indent = |text: &str| text.len() - text.trim_start().len();
+    indent(first_line) > 0 && indent(line) >= indent(first_line) && !line.trim().is_empty()
 }
 
 impl Reader for Marked {
     fn read(&mut self, line: &Line) -> Vec<Statement> {
         if let Some(sql) = (self.format.after_mark)(&line.text) {
             let finished = self.finish();
+            if sql.trim().is_empty() {
+                self.sql = Some(String::new());
+                return finished;
+            }
             let statement = looks_like_sql(sql).then(|| self.go_on(sql.to_string())).flatten();
             return finished.into_iter().chain(statement).collect();
         }
@@ -67,7 +79,8 @@ impl Reader for Marked {
     }
 
     fn finish(&mut self) -> Vec<Statement> {
-        let statement = self.sql.take().map(|sql| (self.format.without_end)(&sql));
+        let sql = self.sql.take().filter(|sql| looks_like_sql(sql));
+        let statement = sql.map(|sql| (self.format.without_end)(&sql));
         let statement = statement.map(|statement| self.with_doubt(statement));
         self.doubt = None;
         statement.into_iter().collect()

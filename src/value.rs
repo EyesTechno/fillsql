@@ -50,6 +50,8 @@ pub enum Doubt {
     LongLine,
     /// It is in the last line of the log, which has no end.
     LogCut,
+    /// The log says that it has only the start of some values.
+    CutValues,
 }
 
 /// A statement as the log has it, and its values.

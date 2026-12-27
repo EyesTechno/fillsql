@@ -7,8 +7,10 @@ mod django;
 mod efcore;
 mod gorm;
 mod hibernate;
+mod jooq;
 mod marked;
 mod mybatis;
+mod p6spy;
 mod params;
 mod postgres;
 mod rails;
@@ -46,6 +48,9 @@ impl Readers {
             Box::new(Marked::new(&rails::RAILS)),
             Box::new(Marked::new(&django::DJANGO)),
             Box::new(Marked::new(&gorm::GORM)),
+            Box::new(Marked::new(&p6spy::P6SPY)),
+            Box::new(Marked::new(&p6spy::P6SPY_LINES)),
+            Box::<jooq::Jooq>::default(),
             Box::<params::Params>::default(),
             Box::<efcore::EfCore>::default(),
             Box::<postgres::Postgres>::default(),
