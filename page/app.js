@@ -2,10 +2,17 @@ import { EXAMPLE } from "./example.js";
 
 const COPIED_TIME = 2000;
 const NOTE = "-- fillsql: ";
+/** In characters. */
+const LONGEST_EDITABLE = 300_000;
+const SHOWN_START = 20_000;
+/** Statements. */
+const MOST_SHOWN = 5_000;
 
 const byId = (id) => document.getElementById(id);
 const source = byId("source");
+const largeNote = byId("large-note");
 const result = byId("result");
+const moreNote = byId("more-note");
 const status = byId("status");
 const copyButton = byId("copy");
 const database = byId("database");
@@ -14,6 +21,10 @@ const worker = new Worker("worker.js", { type: "module" });
 let isWorking = false;
 let isOutdated = false;
 let sql = "";
+/** The whole log, if the box has only its start. */
+let largeLog = "";
+
+const currentLog = () => largeLog || source.value;
 
 /** Asks for the result. While the worker has a log, only the last version of the next one waits. */
 function update() {
@@ -22,7 +33,7 @@ function update() {
     return;
   }
   isWorking = true;
-  worker.postMessage({ log: source.value, options: { isMySql: database.value === "mysql" } });
+  worker.postMessage({ log: currentLog(), options: { isMySql: database.value === "mysql" } });
 }
 
 worker.onmessage = ({ data }) => {
@@ -41,7 +52,10 @@ worker.onerror = () => showResult([], "The program could not start. This page ne
 
 function showResult(statements, message) {
   sql = statements.join("");
-  result.replaceChildren(...statements.map(elementOf));
+  result.replaceChildren(...statements.slice(0, MOST_SHOWN).map(elementOf));
+  const hidden = statements.length - MOST_SHOWN;
+  moreNote.hidden = hidden <= 0;
+  moreNote.textContent = `${hidden} more statements are not shown here. Copy takes all of them.`;
   copyButton.disabled = sql === "";
   status.textContent = message;
 }
@@ -57,7 +71,7 @@ function hasNote(statement) {
 }
 
 function summary(statements) {
-  if (source.value.trim() === "") {
+  if (currentLog().trim() === "") {
     return "The statements will be here.";
   }
   if (statements.length === 0) {
@@ -81,8 +95,29 @@ async function copy() {
   }, COPIED_TIME);
 }
 
+/** A browser can stop for a minute to show a large text in a box where it can be edited. */
+function pasteLargeLog(event) {
+  const pasted = event.clipboardData.getData("text/plain");
+  if (pasted.length <= LONGEST_EDITABLE || source.readOnly) {
+    return;
+  }
+  event.preventDefault();
+  const { value, selectionStart, selectionEnd } = source;
+  setLog(value.slice(0, selectionStart) + pasted + value.slice(selectionEnd));
+  update();
+}
+
+/** Shows the log in the box, or only its start if it is large. */
+function setLog(log) {
+  const isLarge = log.length > LONGEST_EDITABLE;
+  largeLog = isLarge ? log : "";
+  source.value = isLarge ? log.slice(0, log.lastIndexOf("\n", SHOWN_START) + 1 || SHOWN_START) : log;
+  source.readOnly = isLarge;
+  largeNote.hidden = !isLarge;
+}
+
 function clear() {
-  source.value = "";
+  setLog("");
   source.focus();
   update();
 }
@@ -97,6 +132,7 @@ function selectExample() {
 source.value = EXAMPLE;
 source.addEventListener("input", update);
 source.addEventListener("focus", selectExample);
+source.addEventListener("paste", pasteLargeLog);
 database.addEventListener("input", update);
 copyButton.addEventListener("click", copy);
 byId("clear").addEventListener("click", clear);
