@@ -215,7 +215,8 @@ fn start_of_statement(line: &Line) -> Option<(String, Source, &str)> {
             return Some((line.thread_around(logger), Source::Logger, sql));
         }
     }
-    let after_mark = line.text.split_once(CONSOLE).map(|(_, sql)| sql);
+    // `NHibernate:` is another program.
+    let after_mark = line.text.split_once(CONSOLE).filter(|(before, _)| !before.ends_with('N')).map(|(_, sql)| sql);
     let sql = after_mark.or_else(|| line.text.trim_start().strip_prefix(CONSOLE_WITH_COLOURS))?;
     Some((String::new(), Source::Console, sql))
 }
