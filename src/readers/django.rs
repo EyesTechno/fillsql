@@ -1,4 +1,5 @@
 use super::marked::Format;
+use crate::literal::{self, Node};
 use crate::sql::has_percent_place;
 use crate::value::{Doubt, Statement, Values};
 
@@ -22,12 +23,24 @@ fn is_digits(text: &str) -> bool {
 }
 
 fn whole(text: &str) -> Option<Statement> {
-    let (sql, _) = text.rsplit_once("; args=")?;
+    let (sql, args) = text.rsplit_once("; args=")?;
     // With `executemany`, or with too many values, Django writes the statement as it was.
     if has_percent_place(sql) {
         return Some(Statement::new(sql, Values::Ordered(Vec::new())));
     }
-    Some(Statement::new(sql, Values::InPlace))
+    let doubt = has_text_without_quotes(sql, args).then_some(Doubt::Unquoted);
+    Some(Statement::new(sql, Values::InPlace).with_doubt(doubt))
+}
+
+/// With SQL Server, or before Django 1.9, the log has `WHERE "id" = Ann; args=('Ann',)`.
+fn has_text_without_quotes(sql: &str, args: &str) -> bool {
+    let Some((Node::Tuple(args) | Node::List(args), _)) = literal::read(args) else {
+        return false;
+    };
+    args.iter().any(|arg| match arg {
+        Node::Text(text) => !text.is_empty() && sql.contains(text) && !sql.contains(&format!("'{text}'")),
+        _ => false,
+    })
 }
 
 fn without_end(sql: &str) -> Statement {

@@ -535,6 +535,17 @@ WHERE \"id\" = 2;
 }
 
 #[test]
+fn django_with_texts_that_have_no_quotes() {
+    check(
+        "(0.001) SELECT 1 FROM [t] WHERE [a] = Ann AND [b] = 2; args=('Ann', 2); alias=default\n",
+        "\
+-- fillsql: are its texts right? The log has them without quotes, so it does not say where each one ends
+SELECT 1 FROM [t] WHERE [a] = Ann AND [b] = 2;
+",
+    );
+}
+
+#[test]
 fn django_with_places_that_have_no_values() {
     check(
         "(0.001) SELECT 1 WHERE a = %s; args=[(1,), (2,)]\n",
